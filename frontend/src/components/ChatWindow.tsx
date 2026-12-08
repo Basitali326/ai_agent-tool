@@ -1,0 +1,92 @@
+"use client";
+import { useEffect, useRef } from "react";
+import type { ChatCard, ChatMsg } from "@/lib/types";
+
+/** Looks like the storefront widget; used for the live preview and conversation transcripts. */
+export default function ChatWindow({
+  name,
+  color,
+  greeting,
+  messages,
+  typing,
+  shopDomain,
+  footer,
+  renderActions,
+}: {
+  name: string;
+  color: string;
+  greeting?: string;
+  messages: ChatMsg[];
+  typing?: boolean;
+  shopDomain?: string;
+  footer?: React.ReactNode;
+  renderActions?: (m: ChatMsg) => React.ReactNode;
+}) {
+  const log = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    log.current?.scrollTo({ top: log.current.scrollHeight });
+  }, [messages.length, typing]);
+
+  return (
+    <div className="flex h-[520px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
+      <div className="px-4 py-3 text-[15px] font-semibold text-white" style={{ background: color }}>{name}</div>
+      <div ref={log} className="flex-1 space-y-2 overflow-y-auto bg-slate-50 p-3" aria-live="polite">
+        {greeting && <Bubble role="assistant" color={color}>{greeting}</Bubble>}
+        {messages.map((m, i) => (
+          <div key={m.id ?? i}>
+            <Bubble role={m.role} color={color}>{m.content}</Bubble>
+            {!!m.cards?.length && <Cards cards={m.cards} shopDomain={shopDomain} />}
+            {renderActions && m.role === "assistant" && renderActions(m)}
+          </div>
+        ))}
+        {typing && <Bubble role="assistant" color={color}><span className="animate-pulse">…</span></Bubble>}
+      </div>
+      {footer}
+    </div>
+  );
+}
+
+function Bubble({ role, color, children }: { role: string; color: string; children: React.ReactNode }) {
+  const user = role === "user";
+  return (
+    <div
+      className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm leading-relaxed ${user ? "ml-auto text-white" : "border border-slate-200 bg-white text-slate-900"}`}
+      style={user ? { background: color } : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Cards({ cards, shopDomain }: { cards: ChatCard[]; shopDomain?: string }) {
+  return (
+    <div className="my-1 flex gap-2 overflow-x-auto pb-1">
+      {cards.map((c, i) =>
+        c.type === "product" ? (
+          <a
+            key={i}
+            href={shopDomain ? `https://${shopDomain}/products/${c.handle}` : undefined}
+            target="_blank"
+            rel="noreferrer"
+            className="w-36 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white text-xs"
+          >
+            {c.imageUrl ? <img src={c.imageUrl} alt={c.title} loading="lazy" className="h-28 w-full object-cover" /> : <div className="h-28 bg-slate-100" />}
+            <div className="p-2">
+              {c.title}
+              {c.price && <span className="block text-slate-500">{c.price}</span>}
+            </div>
+          </a>
+        ) : (
+          <div key={i} className="w-36 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white text-xs">
+            {c.kind === "VIDEO" ? (
+              <video src={c.url} controls muted playsInline className="h-28 w-full bg-slate-100 object-cover" />
+            ) : (
+              <img src={c.url} alt={c.productTitle} loading="lazy" className="h-28 w-full object-cover" />
+            )}
+            <div className="p-2">{c.productTitle}</div>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
