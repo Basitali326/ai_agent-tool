@@ -71,17 +71,17 @@ export default function Stores() {
             <>
               <div>
                 <label htmlFor="s-cid" className="label">Client ID</label>
-                <input id="s-cid" className="input" required autoComplete="off" value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} />
+                <input id="s-cid" className="input" required autoComplete="off" spellCheck={false} value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} />
               </div>
               <div>
                 <label htmlFor="s-cs" className="label">Client secret</label>
-                <input id="s-cs" type="password" className="input" placeholder="shpss_…" required autoComplete="off" value={form.clientSecret} onChange={(e) => setForm({ ...form, clientSecret: e.target.value })} />
+                <input id="s-cs" type="password" className="input" placeholder="shpss_…" required autoComplete="new-password" data-1p-ignore data-lpignore="true" value={form.clientSecret} onChange={(e) => setForm({ ...form, clientSecret: e.target.value })} />
               </div>
             </>
           ) : (
             <div className="md:col-span-2">
               <label htmlFor="s-token" className="label">Admin API access token</label>
-              <input id="s-token" type="password" className="input" placeholder="shpat_…" required autoComplete="off" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
+              <input id="s-token" type="password" className="input" placeholder="shpat_…" required autoComplete="new-password" data-1p-ignore data-lpignore="true" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} />
             </div>
           )}
         </div>

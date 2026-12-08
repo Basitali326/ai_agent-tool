@@ -43,7 +43,9 @@ export async function fetchClientToken(shopDomain: string, clientId: string, cli
     const why = `${j.error ?? ""} ${j.error_description ?? ""}`.trim() || `HTTP ${res.status}`;
     if (/shop_not_permitted/i.test(why))
       throw new HttpError(400, "Shopify: this store is not in the same organization as the app. Create the app in the Dev Dashboard of the organization that owns this store.");
-    if (/invalid_client|unauthorized_client|application_cannot_be_found/i.test(why)) throw new HttpError(400, "Shopify: Client ID or Client secret is wrong.");
+    if (/application_cannot_be_found/i.test(why)) throw new HttpError(400, "Shopify: Client ID is wrong. Copy it again from Dev Dashboard → your app → Settings.");
+    if (/client secret|invalid_client|unauthorized_client/i.test(why))
+      throw new HttpError(400, "Shopify: Client secret is wrong. Copy it again from Dev Dashboard → your app → Settings (it starts with shpss_). Check your browser didn't auto-fill a saved password.");
     if (res.status === 404) throw new HttpError(400, "Shopify: store not found. Check the shop domain.");
     throw new HttpError(400, `Shopify refused the client credentials (${why}). Is the app released and installed on this store?`);
   }
