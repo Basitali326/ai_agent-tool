@@ -25,6 +25,9 @@ export const env = {
   geminiModel: process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
   claudeModel: process.env.CLAUDE_MODEL ?? "claude-opus-5-5",
   claudeEffort: (process.env.CLAUDE_EFFORT ?? "low") as "low" | "medium" | "high",
+  // Voice input in the storefront widget (speech-to-text via Groq).
+  groqKey: process.env.GROQ_API_KEY ?? "",
+  groqSttModel: process.env.GROQ_STT_MODEL ?? "whisper-large-v3",
   chatModel: process.env.OPENAI_CHAT_MODEL ?? "gpt-4.1-mini",
   shopifyApiVersion: process.env.SHOPIFY_API_VERSION ?? "2026-10",
   isProd: process.env.NODE_ENV === "production",

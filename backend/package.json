@@ -20,6 +20,7 @@
     "cookie-parser": "^1.4.7",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
+    "groq-sdk": "^1.6.0",
     "helmet": "^8.3.0",
     "openai": "^7.71.0",
     "unpdf": "^3.0.0",

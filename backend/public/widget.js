@@ -44,6 +44,9 @@
       helpful: "Helpful", notHelpful: "Not helpful", play: "Play", back: "Back to chat", react: "How was this video?",
       reactImage: "How was this image?", viewing: "You're viewing", suggested: "Popular questions",
       love: "Love it", like: "Helpful", meh: "Okay", dislike: "Not helpful", soldOut: "Sold out", view: "View",
+      voice: "Ask by voice", stopVoice: "Stop recording and send", recording: "Recording. Press the microphone again to send, or Escape to cancel.",
+      transcribing: "Turning your voice into text", voiceCancelled: "Recording cancelled", micBlocked: "Microphone access is blocked. Allow it in your browser settings to ask by voice.",
+      noSpeech: "Sorry, I couldn't hear that. Please try again or type your question.",
     },
     ar: {
       open: "افتح المحادثة", close: "أغلق المحادثة", send: "إرسال", message: "رسالة", switchLang: "English",
@@ -51,6 +54,9 @@
       helpful: "مفيد", notHelpful: "غير مفيد", play: "تشغيل", back: "العودة إلى المحادثة", react: "ما رأيك في هذا الفيديو؟",
       reactImage: "ما رأيك في هذه الصورة؟", viewing: "تشاهد الآن", suggested: "أسئلة شائعة",
       love: "أعجبني جداً", like: "مفيد", meh: "مقبول", dislike: "غير مفيد", soldOut: "نفدت الكمية", view: "عرض",
+      voice: "اسأل بالصوت", stopVoice: "أوقف التسجيل وأرسل", recording: "جارٍ التسجيل. اضغط على الميكروفون مرة أخرى للإرسال، أو Escape للإلغاء.",
+      transcribing: "جارٍ تحويل صوتك إلى نص", voiceCancelled: "تم إلغاء التسجيل", micBlocked: "الوصول إلى الميكروفون محظور. اسمح به من إعدادات المتصفح للسؤال بالصوت.",
+      noSpeech: "عذراً، لم أتمكن من سماع ذلك. يرجى المحاولة مرة أخرى أو كتابة سؤالك.",
     },
   };
   var EMOJI = [["love", "❤️"], ["like", "👍"], ["meh", "😐"], ["dislike", "👎"]];
@@ -210,6 +216,8 @@
     chat: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
     close: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     send: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
     play: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>',
     back: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
     up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-8c1.7 0 2.5 1 2.2 2.7L12.6 9H19a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7"/></svg>',
@@ -330,6 +338,7 @@
       ".card .cp small{display:block;opacity:.7}",
       ".typing{display:flex;gap:4px;padding:14px}",
       ".typing i{width:7px;height:7px;border-radius:50%;background:var(--a);opacity:.4;animation:b 1s infinite}",
+      ".typing.me{align-self:flex-end}",
       ".typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}",
       "@keyframes b{0%,100%{opacity:.25;transform:none}50%{opacity:1;transform:translateY(-3px)}}",
       "form{display:flex;gap:8px;padding:12px;border-top:1px solid rgba(0,0,0,.07);background:var(--sf)}",
@@ -337,6 +346,14 @@
       "input:focus{outline:none;border-color:var(--a)}",
       ".snd{width:46px;height:46px;border:0;border-radius:50%;background:var(--a);color:var(--on);display:grid;place-items:center;flex:0 0 auto}",
       ".snd:disabled{opacity:.5;cursor:default}",
+      ".mic{width:46px;height:46px;border:1px solid rgba(0,0,0,.15);border-radius:50%;background:var(--bg);color:var(--a);display:grid;place-items:center;flex:0 0 auto;position:relative}",
+      ".mic[hidden]{display:none}",
+      ".mic:disabled{opacity:.5;cursor:default}",
+      ".mic[aria-pressed=true]{background:#c62828;border-color:#c62828;color:#fff}",
+      ".mic[aria-pressed=true]::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:2px solid #c62828;animation:pulse 1.2s ease-out infinite}",
+      "@keyframes pulse{from{opacity:.8;transform:scale(1)}to{opacity:0;transform:scale(1.25)}}",
+      ".rec{font-size:13px;font-variant-numeric:tabular-nums;color:#c62828;align-self:center;flex:0 0 auto}",
+      ".rec[hidden]{display:none}",
       "[dir=rtl] .snd .ic,[dir=rtl] .vw .bk .ic{transform:scaleX(-1)}",
       ".vw{position:absolute;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:2}",
       ".vw.open{display:flex}",
@@ -390,7 +407,12 @@
 
     ui.input = el("input", { maxlength: "1000", autocomplete: "off" });
     ui.send = el("button", { class: "snd", type: "submit" }, [icon("send")]);
-    ui.form = el("form", { onsubmit: function (e) { e.preventDefault(); ask(ui.input.value); } }, [ui.input, ui.send]);
+    // Voice input: only where the browser can record (MediaRecorder + getUserMedia).
+    ui.mic = el("button", { class: "mic", type: "button", "aria-pressed": "false", onclick: toggleVoice }, [icon("mic")]);
+    ui.mic.hidden = !canRecord();
+    ui.rec = el("span", { class: "rec", hidden: true, "aria-hidden": "true" });
+    ui.status = el("div", { class: "sr", role: "status", "aria-live": "polite" });
+    ui.form = el("form", { onsubmit: function (e) { e.preventDefault(); if (rec) stopVoice(true); else ask(ui.input.value); } }, [ui.input, ui.rec, ui.mic, ui.send, ui.status]);
 
     // Media viewer (video player / image) with emoji feedback.
     ui.vTitle = el("b");
@@ -429,6 +451,7 @@
     ui.input.placeholder = d("placeholder") || "";
     ui.input.setAttribute("aria-label", t("message"));
     ui.send.setAttribute("aria-label", t("send"));
+    ui.mic.setAttribute("aria-label", t(rec ? "stopVoice" : "voice"));
     ui.vBack.setAttribute("aria-label", t("back"));
     renderIntro();
     renderProduct();
@@ -594,6 +617,7 @@
 
   function close() {
     if (!isOpen) return;
+    if (rec) stopVoice(false);
     if (ui.vw.classList.contains("open")) closeViewer();
     isOpen = false;
     ui.box.classList.remove("open");
@@ -607,6 +631,7 @@
   function onKey(e) {
     if (e.key === "Escape") {
       e.stopPropagation();
+      if (rec) { stopVoice(false); ui.mic.focus(); return; }
       if (ui.vw.classList.contains("open")) closeViewer(); else close();
       return;
     }
@@ -623,12 +648,13 @@
   }
 
   // ---------- ask ----------
-  function ask(text) {
+  function ask(text, spokenLang) {
     text = String(text || "").trim();
     if (!text || busy) return;
     if (!isOpen) open();
     busy = true;
     ui.send.disabled = true;
+    ui.mic.disabled = true;
     ui.input.value = "";
     addMessage({ role: "user", text: text });
     var typing = el("div", { class: "msg a typing", role: "status", "aria-label": t("thinking") }, [el("i"), el("i"), el("i")]);
@@ -641,7 +667,7 @@
       visitorId: visitor,
       productHandle: p.handle || undefined,
       productContext: p.title ? { variant: p.variant || undefined, options: p.options, price: p.price || undefined, available: p.available } : undefined,
-      language: lang,
+      language: spokenLang || lang,
     })
       .then(function (j) {
         convo = j.conversationId;
@@ -657,6 +683,115 @@
       .then(function () {
         busy = false;
         ui.send.disabled = false;
+        ui.mic.disabled = false;
+        // A voice question disables the focused mic button; bring focus back into the panel.
+        if (isOpen && !root.activeElement) ui.mic.focus();
+      });
+  }
+
+  // ---------- voice ----------
+  var rec = null; // { recorder, stream, chunks, timer, started, send }
+  var MAX_SECONDS = 60;
+
+  function canRecord() {
+    return !!(window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext);
+  }
+
+  function announce(msg) {
+    ui.status.textContent = "";
+    setTimeout(function () { ui.status.textContent = msg; }, 50);
+  }
+
+  function voiceMime() {
+    var types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
+    for (var i = 0; i < types.length; i++) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(types[i])) return types[i];
+    return "";
+  }
+
+  function setRecording(on) {
+    ui.mic.setAttribute("aria-pressed", String(on));
+    ui.mic.setAttribute("aria-label", t(on ? "stopVoice" : "voice"));
+    ui.mic.textContent = "";
+    ui.mic.appendChild(icon(on ? "stop" : "mic"));
+    ui.rec.hidden = !on;
+    ui.input.disabled = on;
+    if (on) ui.rec.textContent = "0:00";
+  }
+
+  function toggleVoice() {
+    if (rec) return stopVoice(true);
+    if (busy) return;
+    var mime = voiceMime();
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+      if (!isOpen) { stream.getTracks().forEach(function (tr) { tr.stop(); }); return; }
+      var recorder = mime ? new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 32000 }) : new MediaRecorder(stream);
+      var r = rec = { recorder: recorder, stream: stream, chunks: [], started: Date.now(), send: false };
+      recorder.ondataavailable = function (e) { if (e.data && e.data.size) r.chunks.push(e.data); };
+      recorder.onstop = function () {
+        stream.getTracks().forEach(function (tr) { tr.stop(); });
+        if (r.send) sendVoice(new Blob(r.chunks, { type: (recorder.mimeType || mime || "audio/webm").split(";")[0] }));
+      };
+      recorder.start(1000);
+      r.timer = setInterval(function () {
+        var s = Math.floor((Date.now() - r.started) / 1000);
+        ui.rec.textContent = Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
+        if (s >= MAX_SECONDS) stopVoice(true);
+      }, 250);
+      setRecording(true);
+      announce(t("recording"));
+    }).catch(function (err) {
+      var blocked = err && (err.name === "NotAllowedError" || err.name === "SecurityError");
+      ui.thread.appendChild(el("div", { class: "msg a", role: "alert", text: blocked ? t("micBlocked") : t("error") }));
+      scrollDown();
+    });
+  }
+
+  function stopVoice(send) {
+    var r = rec;
+    if (!r) return;
+    rec = null;
+    clearInterval(r.timer);
+    r.send = send && Date.now() - r.started > 600;
+    try { r.recorder.stop(); } catch (e) { r.stream.getTracks().forEach(function (tr) { tr.stop(); }); }
+    setRecording(false);
+    if (!send) announce(t("voiceCancelled"));
+    if (isOpen) ui.mic.focus();
+  }
+
+  function sendVoice(blob) {
+    busy = true;
+    ui.send.disabled = true;
+    ui.mic.disabled = true;
+    announce(t("transcribing"));
+    var typing = el("div", { class: "msg a typing me", role: "status", "aria-label": t("transcribing") }, [el("i"), el("i"), el("i")]);
+    ui.thread.appendChild(typing);
+    scrollDown();
+    fetch(API + "/chat/" + KEY + "/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": blob.type || "audio/webm", "X-Chat-Language": lang },
+      body: blob,
+    })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) throw new Error(j.error || "Request failed");
+          return j;
+        });
+      })
+      .then(function (j) {
+        typing.remove();
+        busy = false;
+        ui.send.disabled = false;
+        ui.mic.disabled = false;
+        if (!j.text) throw new Error("empty");
+        ask(j.text, j.language);
+      })
+      .catch(function () {
+        typing.remove();
+        busy = false;
+        ui.send.disabled = false;
+        ui.mic.disabled = false;
+        ui.thread.appendChild(el("div", { class: "msg a", role: "alert", text: t("noSpeech") }));
+        scrollDown();
       });
   }
 

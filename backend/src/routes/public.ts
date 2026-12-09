@@ -1,6 +1,6 @@
 // Public, unauthenticated endpoints used by the storefront widget.
 // Chat calls are only accepted from the store's own domains (CORS allow-list per chatbot).
-import { Router, type Request, type Response, type NextFunction } from "express";
+import express, { Router, type Request, type Response, type NextFunction } from "express";
 import { fileURLToPath } from "node:url";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import { ah, HttpError } from "../lib/http.js";
 import { sendStored } from "../lib/files.js";
 import { chat } from "../lib/chat.js";
 import { readDesign } from "../lib/design.js";
+import { audioExt, transcribe } from "../lib/groq.js";
 
 export const publicApi = Router();
 
@@ -49,7 +50,7 @@ async function guard(req: Request, res: Response): Promise<boolean> {
     throw new HttpError(403, "This site is not allowed to use this chatbot");
   res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Chat-Language");
   res.setHeader("Vary", "Origin");
   if (req.method === "OPTIONS") {
     res.status(204).end();
@@ -66,6 +67,7 @@ publicApi.options("/chat/:key", withBot);
 publicApi.options("/chat/:key/config", withBot);
 publicApi.options("/chat/:key/product/:handle", withBot);
 publicApi.options("/chat/:key/feedback", withBot);
+publicApi.options("/chat/:key/transcribe", withBot);
 
 publicApi.get("/chat/:key/config", withBot, (_req, res) => {
   const bot: Bot = res.locals.bot;
@@ -172,4 +174,17 @@ publicApi.post("/chat/:key", limiter, withBot, ah(async (req, res) => {
     language: b.language,
   });
   res.json({ conversationId: r.conversationId, messageId: r.messageId, reply: r.reply, cards: r.cards });
+}));
+
+// Voice input: the widget posts the recorded clip as the raw body (Content-Type audio/*) and gets the transcript,
+// which it then sends through /chat like a typed message. Clips are capped at about a minute by the widget.
+const voiceLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false });
+const audioBody = express.raw({ type: (req) => !!audioExt(String(req.headers["content-type"] ?? "")), limit: "4mb" });
+
+publicApi.post("/chat/:key/transcribe", voiceLimiter, withBot, audioBody, ah(async (req, res) => {
+  const audio = req.body;
+  if (!Buffer.isBuffer(audio) || audio.length < 1000) throw new HttpError(400, "No audio received");
+  const uiLang = req.get("x-chat-language") === "ar" ? "ar" : "en";
+  const r = await transcribe(audio, String(req.headers["content-type"]), uiLang);
+  res.json({ text: r.text.slice(0, 1000), language: r.language });
 }));
