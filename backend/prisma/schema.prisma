@@ -46,6 +46,7 @@ model Store {
   conversations Conversation[]
   questions   ProductQuestion[]
   feedback    Feedback[]
+  knowledge   KnowledgeDoc[]
 }
 
 model Product {
@@ -160,6 +161,7 @@ model Chatbot {
   instructions String   @default("") // extra rules for this store's bot
   origins      String   @default("") // extra allowed origins (custom domains), comma separated
   design       String   @default("{}") // JSON widget design settings, see lib/design.ts
+  answerMode   String   @default("DB_THEN_AI")
   updatedAt    DateTime @updatedAt
   store        Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
@@ -191,4 +193,58 @@ model ChatMessage {
   feedback       Feedback[]
 
   @@index([conversationId, createdAt])
+}
+
+// Store knowledge (policies, pages, uploaded files) the chat can answer from.
+model KnowledgeDoc {
+  id        String           @id @default(cuid())
+  storeId   String
+  kind      String
+  sourceId  String
+  title     String
+  url       String?
+  chars     Int              @default(0)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  store     Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  chunks    KnowledgeChunk[]
+
+  @@unique([storeId, kind, sourceId])
+}
+
+model KnowledgeChunk {
+  id      String       @id @default(cuid())
+  docId   String
+  storeId String
+  text    String
+  doc     KnowledgeDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@index([storeId])
+}
+
+model AnswerCache {
+  id        String   @id @default(cuid())
+  storeId   String
+  question  String
+  reply     String
+  cards     String   @default("[]")
+  hits      Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@unique([storeId, question])
+}
+
+model AiLog {
+  id        String   @id @default(cuid())
+  storeId   String?
+  source    String
+  provider  String
+  model     String
+  ok        Boolean
+  ms        Int
+  error     String?
+  prompt    String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }

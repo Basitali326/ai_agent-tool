@@ -53,10 +53,10 @@ export async function fetchClientToken(shopDomain: string, clientId: string, cli
 }
 
 /** Current token for a store; refreshes client-credentials tokens 10 minutes before expiry. */
-export async function storeCreds(storeId: string): Promise<Creds> {
+export async function storeCreds(storeId: string, opts: { fresh?: boolean } = {}): Promise<Creds> {
   const s = await db.store.findUnique({ where: { id: storeId } });
   if (!s) throw new HttpError(404, "Store not found");
-  if (s.clientId && s.clientSecretEnc && (!s.tokenExpiresAt || s.tokenExpiresAt.getTime() < Date.now() + 10 * 60_000)) {
+  if (s.clientId && s.clientSecretEnc && (opts.fresh || !s.tokenExpiresAt || s.tokenExpiresAt.getTime() < Date.now() + 10 * 60_000)) {
     const t = await fetchClientToken(s.shopDomain, s.clientId, decrypt(s.clientSecretEnc));
     await db.store.update({ where: { id: s.id }, data: { tokenEnc: encrypt(t.token), tokenExpiresAt: t.expiresAt } });
     return { shopDomain: s.shopDomain, token: t.token };
