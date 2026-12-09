@@ -44,7 +44,8 @@ const TOOLS = [
   },
   {
     name: "show_product_media",
-    description: "Show the shopper approved preview images or videos of a product (e.g. 'how does it look', 'show me it styled').",
+    description:
+      "Show the shopper approved preview images or videos of a product. Only call it when the shopper explicitly asks to see images or a video (e.g. 'show me how to wear it', 'can I see pictures').",
     schema: {
       type: "object" as const,
       properties: { productId: { type: "string", description: "Product id from context or search results" } },
@@ -285,6 +286,8 @@ export async function chat(opts: {
   let convo = opts.conversationId
     ? await db.conversation.findFirst({ where: { id: opts.conversationId, storeId: store.id } })
     : null;
+  // Each product has its own conversation: a conversation started on another product (or off product pages) is not continued.
+  if (convo && (convo.productId ?? null) !== (opts.productId ?? null)) convo = null;
   const product = opts.productId
     ? await db.product.findFirst({ where: { id: opts.productId, storeId: store.id } })
     : null;

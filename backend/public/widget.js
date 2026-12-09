@@ -2,8 +2,9 @@
      <script src="https://YOUR-API/api/public/widget.js" data-key="cb_..." defer></script>
 
    On product pages it reads the open product by itself (Shopify's /products/<handle>.js plus the
-   selected variant from the URL or the product form), shows that product's pre-questions and approved
-   videos/images, and sends the selection with every question.
+   selected variant from the URL or the product form), shows that product's pre-questions and tap tags for its
+   approved videos/images (shown only when tapped), and sends the selection with every question.
+   Each product has its own conversation, kept in localStorage per chatbot + product handle.
 
    Page API (optional):
      window.AIChat.open()             open the chat
@@ -25,14 +26,38 @@
   // ---------- storage ----------
   function lsGet(k) { try { return localStorage.getItem("aichat_" + k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem("aichat_" + k, v); } catch (e) {} }
-  function ssGet(k) { try { return sessionStorage.getItem("aichat_" + k); } catch (e) { return null; } }
-  function ssSet(k, v) { try { sessionStorage.setItem("aichat_" + k, v); } catch (e) {} }
 
   var visitor = lsGet("visitor") || Math.random().toString(36).slice(2) + Date.now().toString(36);
   lsSet("visitor", visitor);
-  var convo = ssGet("convo") || undefined;
-  var chatLog = [];
-  try { chatLog = JSON.parse(ssGet("history") || "[]"); } catch (e) { chatLog = []; }
+  // Conversations, one per product ("p:<handle>"; "general" off product pages): { key: { id, log, t } }.
+  var THREADS = "threads_" + KEY, MAX_THREADS = 20, THREAD_TTL = 30 * 864e5;
+  var threadKey = null; // the conversation on screen
+  var convo;            // its server conversation id
+  function loadThreads() { try { return JSON.parse(lsGet(THREADS) || "{}") || {}; } catch (e) { return {}; } }
+  function getThread(key) {
+    var th = loadThreads()[key];
+    return th && Date.now() - (th.t || 0) < THREAD_TTL ? th : { id: undefined, log: [] };
+  }
+  function saveThread(key, th) {
+    var all = loadThreads();
+    th.t = Date.now();
+    all[key] = th;
+    var keep = Object.keys(all)
+      .filter(function (k) { return Date.now() - (all[k].t || 0) < THREAD_TTL; })
+      .sort(function (a, b) { return all[b].t - all[a].t; })
+      .slice(0, MAX_THREADS);
+    var next = {};
+    keep.forEach(function (k) { next[k] = all[k]; });
+    lsSet(THREADS, JSON.stringify(next));
+  }
+  /** Saves a message to a product's conversation (it may no longer be the one on screen). */
+  function pushLog(key, m, id) {
+    var th = getThread(key);
+    if (id) th.id = id;
+    th.log = (th.log || []).concat([m]).slice(-30);
+    saveThread(key, th);
+    if (key === threadKey && id) convo = id;
+  }
   var reactions = {};
   try { reactions = JSON.parse(lsGet("reactions") || "{}"); } catch (e) { reactions = {}; }
 
@@ -47,6 +72,9 @@
       voice: "Ask by voice", stopVoice: "Stop recording and send", recording: "Recording. Press the microphone again to send, or Escape to cancel.",
       transcribing: "Turning your voice into text", voiceCancelled: "Recording cancelled", micBlocked: "Microphone access is blocked. Allow it in your browser settings to ask by voice.",
       noSpeech: "Sorry, I couldn't hear that. Please try again or type your question.",
+      tagVideo: "How to wear video", tagImages: "Images", see: "See more",
+      replyVideo: "Here's how to wear {p}. Tap to play.", replyImages: "Here are images of {p}. Tap to enlarge.",
+      thisProduct: "this piece",
     },
     ar: {
       open: "افتح المحادثة", close: "أغلق المحادثة", send: "إرسال", message: "رسالة", switchLang: "English",
@@ -57,6 +85,9 @@
       voice: "اسأل بالصوت", stopVoice: "أوقف التسجيل وأرسل", recording: "جارٍ التسجيل. اضغط على الميكروفون مرة أخرى للإرسال، أو Escape للإلغاء.",
       transcribing: "جارٍ تحويل صوتك إلى نص", voiceCancelled: "تم إلغاء التسجيل", micBlocked: "الوصول إلى الميكروفون محظور. اسمح به من إعدادات المتصفح للسؤال بالصوت.",
       noSpeech: "عذراً، لم أتمكن من سماع ذلك. يرجى المحاولة مرة أخرى أو كتابة سؤالك.",
+      tagVideo: "فيديو طريقة الارتداء", tagImages: "الصور", see: "شاهد المزيد",
+      replyVideo: "إليك طريقة ارتداء {p}. اضغط للتشغيل.", replyImages: "إليك صور {p}. اضغط للتكبير.",
+      thisProduct: "هذه القطعة",
     },
   };
   var EMOJI = [["love", "❤️"], ["like", "👍"], ["meh", "😐"], ["dislike", "👎"]];
@@ -157,15 +188,28 @@
       detectProduct().then(function (p) {
         var handleChanged = (p && p.handle) !== (product && product.handle);
         product = p;
+        switchThread(p && p.handle ? "p:" + p.handle : "general");
         if (handleChanged) loadProductData();
         renderProduct();
       });
     }, 120);
   }
 
+  /** Shows the conversation for this product (empty if it has none yet). */
+  function switchThread(key) {
+    if (key === threadKey || !ui.thread) return;
+    if (ui.vw.classList.contains("open")) closeViewer();
+    threadKey = key;
+    var th = getThread(key);
+    convo = th.id;
+    ui.thread.textContent = "";
+    (th.log || []).forEach(function (m) { addMessage(m); });
+    scrollDown();
+  }
+
   function loadProductData() {
     productData = null;
-    if (!product || !product.handle) return renderIntro();
+    if (!product || !product.handle) { renderTags(); return renderIntro(); }
     var h = product.handle;
     fetch(API + "/chat/" + KEY + "/product/" + encodeURIComponent(h))
       .then(function (r) { return r.ok ? r.json() : null; })
@@ -174,6 +218,7 @@
         if (!product || product.handle !== h) return;
         productData = j;
         renderIntro();
+        renderTags();
         renderProduct();
       });
   }
@@ -336,6 +381,12 @@
       ".card .pl span{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.92);color:var(--a);display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.2)}",
       ".card .cp{padding:8px 10px;font-size:13px;line-height:1.35}",
       ".card .cp small{display:block;opacity:.7}",
+      ".tags{display:flex;gap:8px;overflow-x:auto;padding:10px 12px 0;background:var(--sf);border-top:1px solid rgba(0,0,0,.07)}",
+      ".tags[hidden]{display:none}",
+      ".tags+form{border-top:0}",
+      ".tag{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;border:1px solid var(--a);color:var(--a);background:var(--bg);border-radius:999px;padding:6px 14px;min-height:36px;font-size:13px;white-space:nowrap}",
+      ".tag:hover{background:var(--a);color:var(--on)}",
+      ".tag:disabled{opacity:.5;cursor:default}",
       ".typing{display:flex;gap:4px;padding:14px}",
       ".typing i{width:7px;height:7px;border-radius:50%;background:var(--a);opacity:.4;animation:b 1s infinite}",
       ".typing.me{align-self:flex-end}",
@@ -412,6 +463,7 @@
     ui.mic.hidden = !cfg.voice || !canRecord(); // cfg.voice: the server has speech-to-text set up
     ui.rec = el("span", { class: "rec", hidden: true, "aria-hidden": "true" });
     ui.status = el("div", { class: "sr", role: "status", "aria-live": "polite" });
+    ui.tags = el("div", { class: "tags", hidden: true, role: "group" });
     ui.form = el("form", { onsubmit: function (e) { e.preventDefault(); if (rec) stopVoice(true); else ask(ui.input.value); } }, [ui.input, ui.rec, ui.mic, ui.send, ui.status]);
 
     // Media viewer (video player / image) with emoji feedback.
@@ -426,14 +478,13 @@
       el("div", { class: "rx" }, [ui.vAsk, ui.vRow]),
     ]);
 
-    ui.box = el("div", { class: "box", role: "dialog", "aria-labelledby": "aic-t" }, [hd, ui.pd, ui.log, ui.form, ui.vw]);
+    ui.box = el("div", { class: "box", role: "dialog", "aria-labelledby": "aic-t" }, [hd, ui.pd, ui.log, ui.tags, ui.form, ui.vw]);
     ui.w = el("div", { class: "w" + (design.launcher === "hidden" ? " nofab" : "") }, [ui.box, ui.fab]);
     ui.box.addEventListener("keydown", onKey);
     root.appendChild(style);
     root.appendChild(ui.w);
 
     applyLang();
-    chatLog.forEach(function (m) { addMessage(m, true); });
     refreshProduct();
   }
 
@@ -454,6 +505,7 @@
     ui.mic.setAttribute("aria-label", t(rec ? "stopVoice" : "voice"));
     ui.vBack.setAttribute("aria-label", t("back"));
     renderIntro();
+    renderTags();
     renderProduct();
   }
 
@@ -494,12 +546,38 @@
         return el("button", { class: "chip", type: "button", dir: "auto", onclick: function () { ask(q); } }, [q]);
       })));
     }
-    if (design.showMedia && data.media && data.media.length) {
-      ui.intro.appendChild(el("div", { class: "sec", text: d("mediaHeading") }));
-      ui.intro.appendChild(mediaRow(data.media.map(function (m) {
-        return { id: m.id, kind: m.kind, url: m.url, title: m.title };
-      })));
-    }
+  }
+
+  /** Tap tags for this product's approved media. Media is only shown after a tap. */
+  function productMedia(kind) {
+    var data = productData;
+    if (!design.showMedia || !data || !data.media) return [];
+    return data.media.filter(function (m) { return m.kind === kind; });
+  }
+
+  function renderTags() {
+    if (!ui.tags) return;
+    ui.tags.textContent = "";
+    var tags = [["VIDEO", "tagVideo", "play"], ["IMAGE", "tagImages", null]].filter(function (x) { return productMedia(x[0]).length; });
+    tags.forEach(function (x) {
+      ui.tags.appendChild(el("button", { class: "tag", type: "button", dir: "auto", onclick: function () { showMedia(x[0]); } },
+        [x[2] ? icon(x[2]) : null, t(x[1])]));
+    });
+    ui.tags.hidden = !tags.length;
+  }
+
+  function showMedia(kind) {
+    var items = productMedia(kind);
+    if (!items.length || busy) return;
+    if (!isOpen) open();
+    var name = (product && product.title) || t("thisProduct");
+    var label = t(kind === "VIDEO" ? "tagVideo" : "tagImages");
+    addMessage({ role: "user", text: label }, threadKey);
+    addMessage({
+      role: "assistant",
+      text: t(kind === "VIDEO" ? "replyVideo" : "replyImages").replace("{p}", name),
+      cards: items.map(function (m) { return { type: "media", kind: m.kind, url: m.url, title: m.title || name }; }),
+    }, threadKey);
   }
 
   function mediaRow(items) {
@@ -544,7 +622,8 @@
     return row;
   }
 
-  function addMessage(m, restoring) {
+  /** Renders a message; with a key, also saves it to that product's conversation. */
+  function addMessage(m, key, id) {
     var node = el("div", { class: "msg " + (m.role === "user" ? "u" : "a"), dir: "auto" }, [richText(m.text)]);
     ui.thread.appendChild(node);
     if (m.role === "assistant") {
@@ -557,11 +636,7 @@
       if (media.length) ui.thread.appendChild(mediaRow(media));
       if (design.showFeedback && m.id) ui.thread.appendChild(feedbackRow(m.id));
     }
-    if (!restoring) {
-      chatLog.push(m);
-      chatLog = chatLog.slice(-30);
-      ssSet("history", JSON.stringify(chatLog));
-    }
+    if (key) pushLog(key, m, id);
     scrollDown();
     return node;
   }
@@ -655,8 +730,10 @@
     busy = true;
     ui.send.disabled = true;
     ui.mic.disabled = true;
+    ui.tags.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
     ui.input.value = "";
-    addMessage({ role: "user", text: text });
+    var key = threadKey; // the reply belongs to this product's conversation, even if the shopper moves on
+    addMessage({ role: "user", text: text }, key);
     var typing = el("div", { class: "msg a typing", role: "status", "aria-label": t("thinking") }, [el("i"), el("i"), el("i")]);
     ui.thread.appendChild(typing);
     scrollDown();
@@ -670,13 +747,14 @@
       language: spokenLang || lang,
     })
       .then(function (j) {
-        convo = j.conversationId;
-        ssSet("convo", convo);
         typing.remove();
-        addMessage({ role: "assistant", text: j.reply, cards: j.cards, id: j.messageId });
+        var m = { role: "assistant", text: j.reply, cards: j.cards, id: j.messageId };
+        if (key === threadKey) addMessage(m, key, j.conversationId);
+        else pushLog(key, m, j.conversationId);
       })
       .catch(function () {
         typing.remove();
+        if (key !== threadKey) return;
         ui.thread.appendChild(el("div", { class: "msg a", role: "alert", text: t("error") }));
         scrollDown();
       })
@@ -684,6 +762,7 @@
         busy = false;
         ui.send.disabled = false;
         ui.mic.disabled = false;
+        ui.tags.querySelectorAll("button").forEach(function (b) { b.disabled = false; });
         // A voice question disables the focused mic button; bring focus back into the panel.
         if (isOpen && !root.activeElement) ui.mic.focus();
       });
