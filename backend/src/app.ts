@@ -13,6 +13,9 @@ import { training } from "./routes/training.js";
 import { dashboard } from "./routes/dashboard.js";
 import { chatbot } from "./routes/chatbot.js";
 import { publicApi } from "./routes/public.js";
+import { questions } from "./routes/questions.js";
+import { feedback } from "./routes/feedback.js";
+import { uploads } from "./routes/uploads.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -41,6 +44,9 @@ app.use("/api/generate", generate);
 app.use("/api/assets", assets);
 app.use("/api/training", training);
 app.use("/api/chatbot", chatbot);
+app.use("/api/questions", questions);
+app.use("/api/feedback", feedback);
+app.use("/api/uploads", uploads);
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
 app.use(errorHandler);
 

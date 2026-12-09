@@ -51,3 +51,27 @@ export function useLoad<T>(fn: () => Promise<T>) {
   }, [reload]);
   return { data, error, reload, setData };
 }
+
+export const REACTIONS = [
+  ["love", "❤️", "Love it"],
+  ["like", "👍", "Helpful"],
+  ["meh", "😐", "Okay"],
+  ["dislike", "👎", "Not helpful"],
+] as const;
+
+/** Shopper emoji reactions, e.g. ❤️ 3 · 👍 5. */
+export function ReactionSummary({ r, empty }: { r?: Partial<Record<string, number>>; empty?: string }) {
+  const parts = REACTIONS.filter(([k]) => r?.[k]);
+  if (!parts.length) return empty ? <span className="text-xs text-slate-400">{empty}</span> : null;
+  return (
+    <span className="inline-flex flex-wrap gap-2 text-xs text-slate-700" aria-label="Shopper reactions">
+      {parts.map(([k, e, label]) => (
+        <span key={k} title={label} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5">
+          <span aria-hidden="true">{e}</span>
+          <span className="sr-only">{label}</span>
+          {r?.[k]}
+        </span>
+      ))}
+    </span>
+  );
+}
