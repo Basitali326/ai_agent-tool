@@ -409,7 +409,7 @@
     ui.send = el("button", { class: "snd", type: "submit" }, [icon("send")]);
     // Voice input: only where the browser can record (MediaRecorder + getUserMedia).
     ui.mic = el("button", { class: "mic", type: "button", "aria-pressed": "false", onclick: toggleVoice }, [icon("mic")]);
-    ui.mic.hidden = !canRecord();
+    ui.mic.hidden = !cfg.voice || !canRecord(); // cfg.voice: the server has speech-to-text set up
     ui.rec = el("span", { class: "rec", hidden: true, "aria-hidden": "true" });
     ui.status = el("div", { class: "sr", role: "status", "aria-live": "polite" });
     ui.form = el("form", { onsubmit: function (e) { e.preventDefault(); if (rec) stopVoice(true); else ask(ui.input.value); } }, [ui.input, ui.rec, ui.mic, ui.send, ui.status]);

@@ -9,6 +9,7 @@ import { ah, HttpError } from "../lib/http.js";
 import { sendStored } from "../lib/files.js";
 import { chat } from "../lib/chat.js";
 import { readDesign } from "../lib/design.js";
+import { env } from "../lib/env.js";
 import { audioExt, transcribe } from "../lib/groq.js";
 
 export const publicApi = Router();
@@ -71,7 +72,7 @@ publicApi.options("/chat/:key/transcribe", withBot);
 
 publicApi.get("/chat/:key/config", withBot, (_req, res) => {
   const bot: Bot = res.locals.bot;
-  res.json({ name: bot.name, greeting: bot.greeting, color: bot.color, design: readDesign(bot.design) });
+  res.json({ name: bot.name, greeting: bot.greeting, color: bot.color, design: readDesign(bot.design), voice: !!env.groqKey });
 });
 
 /** What the chat shows for the product page the shopper is on: pre-questions and approved media. */
