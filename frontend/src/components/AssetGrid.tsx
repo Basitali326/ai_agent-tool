@@ -1,6 +1,6 @@
 "use client";
 import type { Asset } from "@/lib/types";
-import { Badge } from "./ui";
+import { Badge, ReactionSummary } from "./ui";
 
 export default function AssetGrid({ assets, actions }: { assets: Asset[]; actions?: (a: Asset) => React.ReactNode }) {
   if (assets.length === 0) return <p className="text-sm text-slate-500">Nothing here yet.</p>;
@@ -23,11 +23,16 @@ export default function AssetGrid({ assets, actions }: { assets: Asset[]; action
             )}
           </div>
           <div className="flex items-center justify-between gap-2">
-            <Badge s={a.status} />
-            <span className="text-xs text-slate-500">{new Date(a.createdAt).toLocaleString()}</span>
+            <span className="flex items-center gap-1">
+              <Badge s={a.status} />
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{a.source === "UPLOAD" ? "Uploaded" : "AI"}</span>
+            </span>
+            <span className="text-xs text-slate-500">{new Date(a.createdAt).toLocaleDateString()}</span>
           </div>
           {(a.product || a.store) && <p className="text-xs text-slate-600">{a.store?.name} · {a.product?.title}</p>}
-          <p className="line-clamp-3 text-sm">{a.prompt}</p>
+          {a.title && <p className="text-sm font-medium">{a.title}</p>}
+          {a.prompt && a.prompt !== a.title && <p className="line-clamp-2 text-xs text-slate-500">{a.prompt}</p>}
+          {a.status === "APPROVED" && <ReactionSummary r={a.reactions} empty="No shopper reactions yet" />}
           {actions?.(a)}
         </div>
       ))}

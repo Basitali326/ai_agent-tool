@@ -8,6 +8,7 @@ import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
 import { sendStored } from "../lib/files.js";
 import { chat } from "../lib/chat.js";
+import { readDesign } from "../lib/design.js";
 
 export const publicApi = Router();
 
@@ -63,11 +64,77 @@ const withBot = (req: Request, res: Response, next: NextFunction) =>
 
 publicApi.options("/chat/:key", withBot);
 publicApi.options("/chat/:key/config", withBot);
+publicApi.options("/chat/:key/product/:handle", withBot);
+publicApi.options("/chat/:key/feedback", withBot);
 
 publicApi.get("/chat/:key/config", withBot, (_req, res) => {
   const bot: Bot = res.locals.bot;
-  res.json({ name: bot.name, greeting: bot.greeting, color: bot.color });
+  res.json({ name: bot.name, greeting: bot.greeting, color: bot.color, design: readDesign(bot.design) });
 });
+
+/** What the chat shows for the product page the shopper is on: pre-questions and approved media. */
+publicApi.get("/chat/:key/product/:handle", withBot, ah(async (req, res) => {
+  const bot: Bot = res.locals.bot;
+  const product = await db.product.findFirst({
+    where: { storeId: bot.storeId, handle: String(req.params.handle) },
+    select: { id: true, title: true, handle: true, price: true, imageUrl: true },
+  });
+  const order = [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }];
+  let questions = product
+    ? await db.productQuestion.findMany({ where: { storeId: bot.storeId, productId: product.id }, orderBy: order })
+    : [];
+  if (!questions.length)
+    questions = await db.productQuestion.findMany({ where: { storeId: bot.storeId, productId: null }, orderBy: order });
+  const media = product
+    ? await db.asset.findMany({
+        where: { storeId: bot.storeId, productId: product.id, status: "APPROVED" },
+        orderBy: [{ kind: "desc" }, { createdAt: "desc" }], // videos first
+        take: 8,
+      })
+    : [];
+  res.setHeader("Cache-Control", "public, max-age=60");
+  res.json({
+    product,
+    questions: questions.map((q) => ({ id: q.id, text: q.text, textAr: q.textAr })),
+    media: media.map((a) => ({ id: a.id, kind: a.kind, title: a.title, url: `/api/public/media/${a.id}` })),
+  });
+}));
+
+const feedbackLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+
+/** Shopper reaction on a reply or a video/image. reaction null removes it. */
+publicApi.post("/chat/:key/feedback", feedbackLimiter, withBot, ah(async (req, res) => {
+  const bot: Bot = res.locals.bot;
+  const b = z
+    .object({
+      visitorId: z.string().min(4).max(64),
+      reaction: z.enum(["love", "like", "meh", "dislike"]).nullable(),
+      assetId: z.string().max(40).optional(),
+      messageId: z.string().max(40).optional(),
+    })
+    .refine((v) => !!v.assetId !== !!v.messageId, "Send assetId or messageId")
+    .parse(req.body);
+  if (b.assetId) {
+    const a = await db.asset.findFirst({ where: { id: b.assetId, storeId: bot.storeId, status: "APPROVED" }, select: { id: true } });
+    if (!a) throw new HttpError(404, "Not found");
+  } else {
+    const m = await db.chatMessage.findFirst({
+      where: { id: b.messageId, role: "assistant", conversation: { storeId: bot.storeId } },
+      select: { id: true },
+    });
+    if (!m) throw new HttpError(404, "Not found");
+  }
+  const target = b.assetId ? { assetId: b.assetId } : { messageId: b.messageId };
+  const existing = await db.feedback.findFirst({ where: { storeId: bot.storeId, visitorId: b.visitorId, ...target } });
+  if (b.reaction === null) {
+    if (existing) await db.feedback.delete({ where: { id: existing.id } });
+  } else if (existing) {
+    await db.feedback.update({ where: { id: existing.id }, data: { reaction: b.reaction } });
+  } else {
+    await db.feedback.create({ data: { storeId: bot.storeId, visitorId: b.visitorId, reaction: b.reaction, ...target } });
+  }
+  res.json({ ok: true });
+}));
 
 const limiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
 
@@ -79,6 +146,16 @@ publicApi.post("/chat/:key", limiter, withBot, ah(async (req, res) => {
       conversationId: z.string().max(40).optional(),
       visitorId: z.string().max(64).optional(),
       productHandle: z.string().max(255).optional(),
+      // What the shopper has selected on the page (read by the widget). Untrusted, so kept small.
+      productContext: z
+        .object({
+          variant: z.string().max(120).optional(),
+          options: z.record(z.string().max(40), z.string().max(80)).optional(),
+          price: z.string().max(40).optional(),
+          available: z.boolean().optional(),
+        })
+        .optional(),
+      language: z.enum(["en", "ar"]).optional(),
     })
     .parse(req.body);
   const product = b.productHandle
@@ -91,6 +168,8 @@ publicApi.post("/chat/:key", limiter, withBot, ah(async (req, res) => {
     visitorId: b.visitorId,
     productId: product?.id,
     message: b.message,
+    selection: b.productContext,
+    language: b.language,
   });
-  res.json({ conversationId: r.conversationId, reply: r.reply, cards: r.cards });
+  res.json({ conversationId: r.conversationId, messageId: r.messageId, reply: r.reply, cards: r.cards });
 }));

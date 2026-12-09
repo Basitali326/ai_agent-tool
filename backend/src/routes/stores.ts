@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "../lib/db.js";
 import { encrypt } from "../lib/crypto.js";
 import { ah, HttpError } from "../lib/http.js";
+import { pageQuery, paged, skipTake } from "../lib/paging.js";
 import { fetchClientToken, storeCreds, syncProducts, testConnection } from "../lib/shopify.js";
 
 export const stores = Router();
@@ -81,18 +82,28 @@ stores.get("/:id/products", ah(async (req, res) => {
   res.json(await db.product.findMany({ where: { storeId: String(req.params.id) }, orderBy: { title: "asc" } }));
 }));
 
-/** Products with generated-media counts per status, for the Products page. */
+/** Products with media counts per status and pre-question counts, for the Products page. */
 stores.get("/:id/catalog", ah(async (req, res) => {
   const storeId = String(req.params.id);
-  const [products, groups] = await Promise.all([
-    db.product.findMany({ where: { storeId }, orderBy: { title: "asc" } }),
-    db.asset.groupBy({ by: ["productId", "status"], where: { storeId }, _count: { _all: true } }),
+  const q = z.object({ q: z.string().max(100).optional() }).and(pageQuery).parse(req.query);
+  const where = { storeId, ...(q.q ? { title: { contains: q.q, mode: "insensitive" as const } } : {}) };
+  const [products, total] = await Promise.all([
+    db.product.findMany({ where, orderBy: { title: "asc" }, ...skipTake(q), include: { _count: { select: { questions: true } } } }),
+    db.product.count({ where }),
   ]);
+  const ids = products.map((p) => p.id);
+  const groups = await db.asset.groupBy({ by: ["productId", "status"], where: { storeId, productId: { in: ids } }, _count: { _all: true } });
   const counts = new Map<string, Record<string, number>>();
   for (const g of groups) {
     const c = counts.get(g.productId) ?? {};
     c[g.status] = g._count._all;
     counts.set(g.productId, c);
   }
-  res.json(products.map((p) => ({ ...p, media: counts.get(p.id) ?? {} })));
+  res.json(
+    paged(
+      products.map(({ _count, ...p }) => ({ ...p, media: counts.get(p.id) ?? {}, questionCount: _count.questions })),
+      total,
+      q,
+    ),
+  );
 }));

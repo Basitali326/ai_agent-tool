@@ -1,9 +1,12 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { Chatbot as Bot, ChatMsg, Product, Store } from "@/lib/types";
+import type { Chatbot as Bot, ChatMsg, Design, Product, Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
 import ChatWindow from "@/components/ChatWindow";
+import DesignControls from "@/components/DesignControls";
+import WidgetMock from "@/components/WidgetMock";
+import QuestionsEditor from "@/components/QuestionsEditor";
 
 export default function Chatbot() {
   const stores = useLoad(useCallback(() => api<Store[]>("/stores"), []));
@@ -12,6 +15,8 @@ export default function Chatbot() {
   const [products, setProducts] = useState<Product[]>([]);
   const [msg, setMsg] = useState({ text: "", ok: false });
   const [saving, setSaving] = useState(false);
+  const [side, setSide] = useState<"look" | "test">("look");
+  const [mockLang, setMockLang] = useState<"en" | "ar">("en");
 
   useEffect(() => {
     if (!storeId && stores.data?.[0]) setStoreId(stores.data[0].id);
@@ -29,8 +34,8 @@ export default function Chatbot() {
     if (!bot) return;
     setSaving(true);
     try {
-      const { enabled, name, greeting, color, instructions, origins } = bot;
-      const saved = await api<Bot>(`/chatbot/store/${storeId}`, { method: "PUT", json: { enabled, name, greeting, color, instructions, origins } });
+      const { enabled, name, greeting, color, instructions, origins, design } = bot;
+      const saved = await api<Bot>(`/chatbot/store/${storeId}`, { method: "PUT", json: { enabled, name, greeting, color, instructions, origins, design } });
       setBot({ ...bot, ...saved });
       setMsg({ text: "Settings saved", ok: true });
     } catch (err) {
@@ -56,6 +61,7 @@ export default function Chatbot() {
     );
 
   const set = <K extends keyof Bot>(k: K, v: Bot[K]) => setBot((b) => (b ? { ...b, [k]: v } : b));
+  const setDesign = <K extends keyof Design>(k: K, v: Design[K]) => setBot((b) => (b ? { ...b, design: { ...b.design, [k]: v } } : b));
   const snippet = bot ? `<script src="${bot.widgetSrc}" data-key="${bot.publicKey}" defer></script>` : "";
 
   return (
@@ -83,7 +89,7 @@ export default function Chatbot() {
                   <input id="bn" className="input" maxLength={40} required value={bot.name} onChange={(e) => set("name", e.target.value)} />
                 </div>
                 <div>
-                  <label htmlFor="bc" className="label">Color</label>
+                  <label htmlFor="bc" className="label">Brand colour</label>
                   <input id="bc" type="color" className="input h-[38px] p-1" value={bot.color} onChange={(e) => set("color", e.target.value)} />
                 </div>
               </div>
@@ -111,8 +117,23 @@ export default function Chatbot() {
                   https://{bot.shopDomain} is always allowed. Add your custom domain(s), comma separated.
                 </p>
               </div>
-              <button className="btn-primary" disabled={saving}>{saving ? "Saving…" : "Save settings"}</button>
+              <details className="rounded-lg border border-slate-200 p-4" open>
+                <summary className="cursor-pointer text-sm font-semibold">Chat design</summary>
+                <div className="mt-4">
+                  <DesignControls d={bot.design} set={setDesign} />
+                </div>
+              </details>
+              <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center gap-3 rounded-b-xl border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur">
+                <button className="btn-primary" disabled={saving}>{saving ? "Saving…" : "Save settings"}</button>
+                <span className="text-xs text-slate-500">Design changes show on the store within a few minutes of saving.</span>
+              </div>
             </form>
+
+            <section className="card space-y-3">
+              <h2 className="font-semibold">Default chat questions</h2>
+              <p className="text-sm text-slate-600">Shown on products that have no questions of their own. Add product-specific ones on the Products page.</p>
+              <QuestionsEditor storeId={storeId} />
+            </section>
 
             <section className="card space-y-3">
               <h2 className="font-semibold">Install on your store</h2>
@@ -134,7 +155,29 @@ export default function Chatbot() {
             </section>
           </div>
 
-          <Preview key={storeId} bot={bot} products={products} />
+          <div className="space-y-3 xl:sticky xl:top-8 xl:self-start">
+            <div role="tablist" aria-label="Preview" className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1">
+              {([["look", "Design preview"], ["test", "Test the chat"]] as const).map(([k, l]) => (
+                <button key={k} role="tab" type="button" aria-selected={side === k} onClick={() => setSide(k)}
+                  className={`rounded-md px-4 py-1.5 text-sm font-medium ${side === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`}>{l}</button>
+              ))}
+            </div>
+            {side === "look" ? (
+              <>
+                {bot.design.arabic && (
+                  <div className="flex gap-2 text-xs">
+                    {(["en", "ar"] as const).map((l) => (
+                      <button key={l} type="button" onClick={() => setMockLang(l)} aria-pressed={mockLang === l}
+                        className={`rounded-full px-3 py-1 ${mockLang === l ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"}`}>{l === "en" ? "English" : "Arabic"}</button>
+                    ))}
+                  </div>
+                )}
+                <WidgetMock design={bot.design} color={bot.color} name={bot.name} greeting={bot.greeting} lang={bot.design.arabic ? mockLang : "en"} />
+              </>
+            ) : (
+              <Preview key={storeId} bot={bot} products={products} />
+            )}
+          </div>
         </div>
       )}
     </>
