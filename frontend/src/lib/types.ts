@@ -3,17 +3,39 @@ export type Product = {
   id: string; title: string; handle: string; imageUrl: string | null;
   price?: string | null; status?: string; productType?: string; tags?: string; description?: string;
 };
-export type CatalogProduct = Product & { media: Partial<Record<"APPROVED" | "PENDING" | "GENERATING" | "REJECTED" | "FAILED", number>> };
+export type CatalogProduct = Product & {
+  media: Partial<Record<"APPROVED" | "PENDING" | "GENERATING" | "REJECTED" | "FAILED", number>>;
+  questionCount: number;
+};
+export type Paged<T> = { items: T[]; total: number; page: number; pageSize: number };
+export type Reaction = "love" | "like" | "meh" | "dislike";
+export type Reactions = Partial<Record<Reaction, number>>;
 export type Asset = {
   id: string; kind: "IMAGE" | "VIDEO"; status: string; prompt: string; model: string; filePath: string | null;
+  source: "AI" | "UPLOAD"; title: string; productId: string;
   error: string | null; shopifyMediaId: string | null; createdAt: string; progress?: number;
-  product?: { title: string }; store?: { name: string };
+  product?: { title: string }; store?: { name: string }; reactions?: Reactions;
+};
+export type Question = { id: string; storeId: string; productId: string | null; text: string; textAr: string; sortOrder: number };
+export type FeedbackRow = {
+  id: string; reaction: Reaction; visitorId: string; createdAt: string; updatedAt: string;
+  asset: { id: string; kind: "IMAGE" | "VIDEO"; title: string; prompt: string; product: { title: string } } | null;
+  message: { id: string; content: string; conversationId: string } | null;
 };
 export type ChatCard =
   | { type: "product"; id: string; title: string; handle: string; price: string | null; imageUrl: string | null }
   | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string };
-export type ChatMsg = { id?: string; role: "user" | "assistant"; content: string; cards?: ChatCard[]; rating?: number | null; createdAt?: string };
+export type ChatMsg = {
+  id?: string; role: "user" | "assistant"; content: string; cards?: ChatCard[]; rating?: number | null; createdAt?: string;
+  reactions?: Reactions;
+};
+export type Design = {
+  background: string; surface: string; text: string; font: "theme" | "serif" | "sans"; radius: number; width: number;
+  position: "right" | "left"; launcher: "icon" | "label" | "hidden"; launcherLabel: string; productPagesOnly: boolean;
+  subtitle: string; placeholder: string; arabic: boolean; nameAr: string; greetingAr: string; subtitleAr: string; placeholderAr: string;
+  showQuestions: boolean; showMedia: boolean; mediaHeading: string; mediaHeadingAr: string; showFeedback: boolean;
+};
 export type Chatbot = {
   storeId: string; publicKey: string; enabled: boolean; name: string; greeting: string; color: string;
-  instructions: string; origins: string; shopDomain: string; widgetSrc: string;
+  instructions: string; origins: string; shopDomain: string; widgetSrc: string; design: Design;
 };

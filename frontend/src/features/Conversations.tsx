@@ -1,9 +1,11 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import type { ChatMsg, Store } from "@/lib/types";
-import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
+import type { ChatMsg, Paged, Store } from "@/lib/types";
+import { Alert, PageHeader, PageSkeleton, ReactionSummary, useLoad } from "@/components/ui";
 import ChatWindow from "@/components/ChatWindow";
+import Pagination from "@/components/Pagination";
 
 type Row = { id: string; storeName: string; source: string; messageCount: number; firstMessage: string; updatedAt: string };
 type Detail = {
@@ -15,15 +17,25 @@ export default function Conversations() {
   const stores = useLoad(useCallback(() => api<Store[]>("/stores"), []));
   const [storeId, setStoreId] = useState("");
   const [source, setSource] = useState("WIDGET");
-  const [rows, setRows] = useState<Row[] | null>(null);
-  const [openId, setOpenId] = useState("");
+  const params = useSearchParams();
+  const [rows, setRows] = useState<Paged<Row> | null>(null);
+  const [openId, setOpenId] = useState(params.get("open") ?? "");
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [msg, setMsg] = useState({ text: "", ok: false });
 
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  useEffect(() => setPage(1), [storeId, source, query]);
+
   const loadRows = useCallback(() => {
-    const q = new URLSearchParams({ ...(storeId && { storeId }), ...(source && { source }) });
-    return api<Row[]>(`/chatbot/conversations?${q}`).then(setRows).catch((e: Error) => setMsg({ text: e.message, ok: false }));
-  }, [storeId, source]);
+    const q = new URLSearchParams({ page: String(page), pageSize: "20", ...(storeId && { storeId }), ...(source && { source }), ...(query && { q: query }) });
+    return api<Paged<Row>>(`/chatbot/conversations?${q}`).then(setRows).catch((e: Error) => setMsg({ text: e.message, ok: false }));
+  }, [storeId, source, query, page]);
 
   useEffect(() => {
     loadRows();
@@ -64,6 +76,7 @@ export default function Conversations() {
     <>
       <PageHeader title="Conversations" sub="What shoppers ask your chatbot. Rate replies and turn good ones into training examples.">
         <div className="flex gap-2">
+          <input type="search" aria-label="Search messages" className="input w-48" placeholder="Search messages" value={search} onChange={(e) => setSearch(e.target.value)} />
           <select aria-label="Store" className="input w-44" value={storeId} onChange={(e) => setStoreId(e.target.value)}>
             <option value="">All stores</option>
             {stores.data.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -78,12 +91,13 @@ export default function Conversations() {
       <Alert msg={msg.text || stores.error} tone={msg.ok ? "ok" : "error"} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div>
         <div className="card p-0">
-          {rows.length === 0 ? (
-            <p className="p-5 text-sm text-slate-600">No conversations yet.</p>
+          {rows.items.length === 0 ? (
+            <p className="p-5 text-sm text-slate-600">{query ? "No conversations match your search." : "No conversations yet."}</p>
           ) : (
             <ul className="divide-y divide-slate-200">
-              {rows.map((r) => (
+              {rows.items.map((r) => (
                 <li key={r.id}>
                   <button
                     onClick={() => setOpenId(r.id)}
@@ -99,6 +113,8 @@ export default function Conversations() {
               ))}
             </ul>
           )}
+        </div>
+        <Pagination page={rows.page} pageSize={rows.pageSize} total={rows.total} onPage={setPage} />
         </div>
 
         <div>
@@ -118,10 +134,12 @@ export default function Conversations() {
                 messages={detail.messages}
                 shopDomain={detail.store.shopDomain}
                 renderActions={(m) => (
-                  <div className="mb-2 flex gap-1 text-xs">
+                  <div className="mb-2 flex flex-wrap items-center gap-1 text-xs">
+                    <ReactionSummary r={m.reactions} />
                     <button aria-label="Good reply" onClick={() => rate(m, 1)} className={`rounded px-2 py-0.5 ${m.rating === 1 ? "bg-emerald-100 text-emerald-800" : "text-slate-500 hover:bg-slate-200"}`}>Good</button>
                     <button aria-label="Bad reply" onClick={() => rate(m, -1)} className={`rounded px-2 py-0.5 ${m.rating === -1 ? "bg-red-100 text-red-800" : "text-slate-500 hover:bg-slate-200"}`}>Bad</button>
                     <button onClick={() => toTraining(m)} className="rounded px-2 py-0.5 text-slate-500 hover:bg-slate-200">Add to training</button>
+                    <span className="sr-only">Good and Bad are your own ratings; emoji are the shopper&apos;s.</span>
                   </div>
                 )}
               />

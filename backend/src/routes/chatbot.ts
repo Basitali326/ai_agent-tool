@@ -6,6 +6,9 @@ import { ah, HttpError } from "../lib/http.js";
 import { chat, getChatbot, newPublicKey } from "../lib/chat.js";
 import { gql, storeCreds } from "../lib/shopify.js";
 import { env } from "../lib/env.js";
+import { designSchema, readDesign } from "../lib/design.js";
+import { pageQuery, paged, skipTake } from "../lib/paging.js";
+import { reactionCounts } from "./assets.js";
 
 export const chatbot = Router();
 
@@ -31,7 +34,7 @@ chatbot.get("/store/:storeId", ah(async (req, res) => {
       /* store unreachable; admin can add the domain by hand */
     }
   }
-  res.json({ ...bot, shopDomain: s.shopDomain, widgetSrc: `${env.publicApiUrl}/api/public/widget.js` });
+  res.json({ ...bot, design: readDesign(bot.design), shopDomain: s.shopDomain, widgetSrc: `${env.publicApiUrl}/api/public/widget.js` });
 }));
 
 chatbot.put("/store/:storeId", ah(async (req, res) => {
@@ -49,10 +52,16 @@ chatbot.put("/store/:storeId", ah(async (req, res) => {
         .refine((v) => v.split(",").map((o) => o.trim()).filter(Boolean).every((o) => /^https:\/\/[^/\s]+\/?$/.test(o)), {
           message: "Origins must look like https://shop.example.com",
         }),
+      design: designSchema.optional(),
     })
     .parse(req.body);
-  await getChatbot(s.id);
-  res.json(await db.chatbot.update({ where: { storeId: s.id }, data: b }));
+  const current = await getChatbot(s.id);
+  const { design, ...rest } = b;
+  const saved = await db.chatbot.update({
+    where: { storeId: s.id },
+    data: { ...rest, design: JSON.stringify(design ?? readDesign(current.design)) },
+  });
+  res.json({ ...saved, design: readDesign(saved.design) });
 }));
 
 chatbot.post("/store/:storeId/rotate-key", ah(async (req, res) => {
@@ -76,28 +85,41 @@ chatbot.post("/store/:storeId/preview", ah(async (req, res) => {
 
 chatbot.get("/conversations", ah(async (req, res) => {
   const q = z
-    .object({ storeId: z.string().optional(), source: z.enum(["WIDGET", "PREVIEW", ""]).optional() })
+    .object({ storeId: z.string().optional(), source: z.enum(["WIDGET", "PREVIEW", ""]).optional(), q: z.string().max(100).optional() })
+    .and(pageQuery)
     .parse(req.query);
-  const rows = await db.conversation.findMany({
-    where: { storeId: q.storeId || undefined, source: q.source || undefined },
-    orderBy: { updatedAt: "desc" },
-    take: 100,
-    include: {
-      store: { select: { name: true } },
-      _count: { select: { messages: true } },
-      messages: { where: { role: "user" }, orderBy: { createdAt: "asc" }, take: 1, select: { content: true } },
-    },
-  });
+  const where = {
+    storeId: q.storeId || undefined,
+    source: q.source || undefined,
+    ...(q.q ? { messages: { some: { content: { contains: q.q, mode: "insensitive" as const } } } } : {}),
+  };
+  const [rows, total] = await Promise.all([
+    db.conversation.findMany({
+      where,
+      orderBy: { updatedAt: "desc" },
+      ...skipTake(q),
+      include: {
+        store: { select: { name: true } },
+        _count: { select: { messages: true } },
+        messages: { where: { role: "user" }, orderBy: { createdAt: "asc" }, take: 1, select: { content: true } },
+      },
+    }),
+    db.conversation.count({ where }),
+  ]);
   res.json(
-    rows.map((c) => ({
-      id: c.id,
-      storeName: c.store.name,
-      source: c.source,
-      productId: c.productId,
-      messageCount: c._count.messages,
-      firstMessage: c.messages[0]?.content ?? "",
-      updatedAt: c.updatedAt,
-    })),
+    paged(
+      rows.map((c) => ({
+        id: c.id,
+        storeName: c.store.name,
+        source: c.source,
+        productId: c.productId,
+        messageCount: c._count.messages,
+        firstMessage: c.messages[0]?.content ?? "",
+        updatedAt: c.updatedAt,
+      })),
+      total,
+      q,
+    ),
   );
 }));
 
@@ -108,7 +130,12 @@ chatbot.get("/conversations/:id", ah(async (req, res) => {
   });
   if (!c) throw new HttpError(404, "Conversation not found");
   const product = c.productId ? await db.product.findUnique({ where: { id: c.productId }, select: { title: true } }) : null;
-  res.json({ ...c, productTitle: product?.title ?? null, messages: c.messages.map((m) => ({ ...m, cards: JSON.parse(m.cards) })) });
+  const reactions = await reactionCounts({ messageId: { in: c.messages.map((m) => m.id) } });
+  res.json({
+    ...c,
+    productTitle: product?.title ?? null,
+    messages: c.messages.map((m) => ({ ...m, cards: JSON.parse(m.cards), reactions: reactions.get(m.id) ?? {} })),
+  });
 }));
 
 chatbot.delete("/conversations/:id", ah(async (req, res) => {

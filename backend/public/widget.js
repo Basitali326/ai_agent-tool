@@ -1,121 +1,708 @@
-/* Storefront chat widget. Embed:
-   <script src="https://YOUR-API/api/public/widget.js" data-key="cb_..." defer></script> */
+/* Storefront chat widget, v2. Embed once, before </body>:
+     <script src="https://YOUR-API/api/public/widget.js" data-key="cb_..." defer></script>
+
+   On product pages it reads the open product by itself (Shopify's /products/<handle>.js plus the
+   selected variant from the URL or the product form), shows that product's pre-questions and approved
+   videos/images, and sends the selection with every question.
+
+   Page API (optional):
+     window.AIChat.open()             open the chat
+     window.AIChat.ask("question")    open and send a question
+     window.AIChat.close()
+     window.AIChat.setProduct({...})  override the detected product: { handle, title, image, price, variant, options, available }
+   Any element with data-ai-chat-open opens the chat on click. The window fires "ai-chat:ready" once loaded. */
 (function () {
-  var s = document.currentScript;
-  if (!s || window.__aiChatLoaded) return;
+  "use strict";
+  var script = document.currentScript;
+  if (!script || window.__aiChatLoaded) return;
   window.__aiChatLoaded = true;
-  var KEY = s.getAttribute("data-key");
-  var API = new URL(s.src).origin + "/api/public";
-  var handle =
-    s.getAttribute("data-product") ||
-    ((location.pathname.match(/\/products\/([^/?#]+)/) || [])[1] || null);
-  var store = {
-    get: function (k) { try { return localStorage.getItem("aichat_" + k); } catch (e) { return null; } },
-    set: function (k, v) { try { localStorage.setItem("aichat_" + k, v); } catch (e) {} },
+
+  var KEY = script.getAttribute("data-key");
+  var ORIGIN = new URL(script.src).origin;
+  var API = ORIGIN + "/api/public";
+  var VERSION = 2;
+
+  // ---------- storage ----------
+  function lsGet(k) { try { return localStorage.getItem("aichat_" + k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem("aichat_" + k, v); } catch (e) {} }
+  function ssGet(k) { try { return sessionStorage.getItem("aichat_" + k); } catch (e) { return null; } }
+  function ssSet(k, v) { try { sessionStorage.setItem("aichat_" + k, v); } catch (e) {} }
+
+  var visitor = lsGet("visitor") || Math.random().toString(36).slice(2) + Date.now().toString(36);
+  lsSet("visitor", visitor);
+  var convo = ssGet("convo") || undefined;
+  var chatLog = [];
+  try { chatLog = JSON.parse(ssGet("history") || "[]"); } catch (e) { chatLog = []; }
+  var reactions = {};
+  try { reactions = JSON.parse(lsGet("reactions") || "{}"); } catch (e) { reactions = {}; }
+
+  // ---------- copy ----------
+  var T = {
+    en: {
+      open: "Open chat", close: "Close chat", send: "Send", message: "Message", switchLang: "العربية",
+      switchLabel: "Switch to Arabic", thinking: "Typing", error: "Sorry, something went wrong. Please try again.",
+      helpful: "Helpful", notHelpful: "Not helpful", play: "Play", back: "Back to chat", react: "How was this video?",
+      reactImage: "How was this image?", viewing: "You're viewing", suggested: "Popular questions",
+      love: "Love it", like: "Helpful", meh: "Okay", dislike: "Not helpful", soldOut: "Sold out", view: "View",
+    },
+    ar: {
+      open: "افتح المحادثة", close: "أغلق المحادثة", send: "إرسال", message: "رسالة", switchLang: "English",
+      switchLabel: "التبديل إلى الإنجليزية", thinking: "يكتب", error: "عذراً، حدث خطأ. يرجى المحاولة مرة أخرى.",
+      helpful: "مفيد", notHelpful: "غير مفيد", play: "تشغيل", back: "العودة إلى المحادثة", react: "ما رأيك في هذا الفيديو؟",
+      reactImage: "ما رأيك في هذه الصورة؟", viewing: "تشاهد الآن", suggested: "أسئلة شائعة",
+      love: "أعجبني جداً", like: "مفيد", meh: "مقبول", dislike: "غير مفيد", soldOut: "نفدت الكمية", view: "عرض",
+    },
   };
-  var visitor = store.get("visitor") || Math.random().toString(36).slice(2) + Date.now().toString(36);
-  store.set("visitor", visitor);
-  var convo = sessionStorage.getItem("aichat_convo") || undefined;
+  var EMOJI = [["love", "❤️"], ["like", "👍"], ["meh", "😐"], ["dislike", "👎"]];
 
-  fetch(API + "/chat/" + KEY + "/config")
-    .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (cfg) { if (cfg) mount(cfg); })
-    .catch(function () {});
+  // ---------- state ----------
+  var cfg = null, design = null, root = null, ui = {};
+  var lang = lsGet("lang") || ((document.documentElement.lang || "").slice(0, 2) === "ar" ? "ar" : "en");
+  var product = null;      // { handle, title, image, price, variant, options, available }
+  var productData = null;  // { product, questions, media } from the API, for product.handle
+  var override = null;     // set by AIChat.setProduct
+  var shopJson = {};       // handle -> Shopify product JSON
+  var busy = false, isOpen = false, pendingOpen = null, lastFocus = null;
 
-  function el(tag, cls, text) {
+  function t(k) { return (T[lang] || T.en)[k]; }
+  function d(k) { // design copy with Arabic override
+    if (lang === "ar" && design[k + "Ar"]) return design[k + "Ar"];
+    return design[k];
+  }
+
+  // ---------- product detection ----------
+  function handleFromUrl() {
+    var attr = script.getAttribute("data-product");
+    if (attr) return attr;
+    var m = location.pathname.match(/\/products\/([^/?#]+)/);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  function money(cents) {
+    if (cents == null) return "";
+    var cur = (window.Shopify && Shopify.currency && Shopify.currency.active) || "";
+    var v = Number(cents) / 100;
+    try {
+      if (cur) return new Intl.NumberFormat(document.documentElement.lang || undefined, { style: "currency", currency: cur }).format(v);
+    } catch (e) {}
+    return v.toFixed(2);
+  }
+
+  function selectedVariantId() {
+    var p = new URLSearchParams(location.search).get("variant");
+    if (p) return p;
+    var forms = document.querySelectorAll('form[action*="/cart/add"]');
+    for (var i = 0; i < forms.length; i++) {
+      var f = forms[i];
+      if (f.closest && f.closest("[data-ai-chat-ignore]")) continue;
+      var input = f.querySelector('[name="id"]');
+      if (input && input.value) return input.value;
+    }
+    return null;
+  }
+
+  function imgUrl(src, w) {
+    if (!src) return null;
+    if (src.indexOf("//") === 0) src = "https:" + src;
+    return src + (src.indexOf("?") > -1 ? "&" : "?") + "width=" + (w || 160);
+  }
+
+  function detectProduct() {
+    if (override) return Promise.resolve(override);
+    var handle = handleFromUrl();
+    if (!handle) return Promise.resolve(null);
+    var load = shopJson[handle]
+      ? Promise.resolve(shopJson[handle])
+      : fetch(((window.Shopify && Shopify.routes && Shopify.routes.root) || "/") + "products/" + encodeURIComponent(handle) + ".js", {
+          headers: { Accept: "application/json" },
+        })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .catch(function () { return null; })
+          .then(function (j) { if (j) shopJson[handle] = j; return j; });
+    return load.then(function (p) {
+      if (!p) return { handle: handle };
+      var vid = selectedVariantId();
+      var v = null;
+      for (var i = 0; i < p.variants.length; i++) if (String(p.variants[i].id) === String(vid)) v = p.variants[i];
+      v = v || p.variants.filter(function (x) { return x.available; })[0] || p.variants[0];
+      var options = {};
+      var names = (p.options || []).map(function (o) { return typeof o === "string" ? o : o.name; });
+      if (v && !(p.variants.length === 1 && v.title === "Default Title")) {
+        names.forEach(function (n, i) { if (v["option" + (i + 1)]) options[n] = v["option" + (i + 1)]; });
+      }
+      var image = (v && v.featured_image && v.featured_image.src) || p.featured_image;
+      return {
+        handle: handle,
+        title: p.title,
+        image: imgUrl(image, 160),
+        price: money(v ? v.price : p.price),
+        variant: v && v.title !== "Default Title" ? v.title : "",
+        options: options,
+        available: v ? !!v.available : !!p.available,
+      };
+    });
+  }
+
+  var refreshTimer = null;
+  function refreshProduct() {
+    if (!root) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(function () {
+      detectProduct().then(function (p) {
+        var handleChanged = (p && p.handle) !== (product && product.handle);
+        product = p;
+        if (handleChanged) loadProductData();
+        renderProduct();
+      });
+    }, 120);
+  }
+
+  function loadProductData() {
+    productData = null;
+    if (!product || !product.handle) return renderIntro();
+    var h = product.handle;
+    fetch(API + "/chat/" + KEY + "/product/" + encodeURIComponent(h))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (j) {
+        if (!product || product.handle !== h) return;
+        productData = j;
+        renderIntro();
+        renderProduct();
+      });
+  }
+
+  // Watch variant changes: URL updates, form inputs, history navigation.
+  ["pushState", "replaceState"].forEach(function (m) {
+    var orig = window.history[m];
+    if (!orig) return;
+    window.history[m] = function () {
+      var r = orig.apply(this, arguments);
+      refreshProduct();
+      return r;
+    };
+  });
+  window.addEventListener("popstate", refreshProduct);
+  document.addEventListener("change", function (e) {
+    var el = e.target;
+    if (el && el.closest && (el.closest('form[action*="/cart/add"]') || el.closest("variant-picker, variant-selects, variant-radios, product-info"))) refreshProduct();
+  }, true);
+  window.addEventListener("ai-chat:product", function (e) {
+    if (e && e.detail) window.AIChat.setProduct(e.detail);
+  });
+
+  // ---------- helpers ----------
+  function el(tag, attrs, children) {
     var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
+    if (attrs) for (var k in attrs) {
+      var v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = v;
+      else if (k.indexOf("on") === 0) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? "" : v);
+    }
+    (children || []).forEach(function (c) { if (c) e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
     return e;
   }
 
-  function mount(cfg) {
-    var host = el("div");
-    host.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:2147483000";
-    document.body.appendChild(host);
-    var root = host.attachShadow({ mode: "open" });
-    var c = cfg.color || "#0f172a";
-    root.innerHTML =
-      "<style>" +
-      "*{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}" +
-      ".fab{width:56px;height:56px;border-radius:50%;border:0;background:" + c + ";color:#fff;cursor:pointer;font-size:24px;box-shadow:0 4px 14px rgba(0,0,0,.25)}" +
-      ".box{position:absolute;right:0;bottom:70px;width:340px;max-width:calc(100vw - 40px);height:480px;max-height:calc(100vh - 110px);background:#fff;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.2);display:none;flex-direction:column;overflow:hidden}" +
-      ".box.open{display:flex}" +
-      ".hd{background:" + c + ";color:#fff;padding:12px 14px;font-weight:600;font-size:15px;display:flex;align-items:center}" +
-      ".hd button{margin-left:auto;background:none;border:0;color:#fff;font-size:20px;cursor:pointer}" +
-      ".log{flex:1;overflow-y:auto;padding:12px;background:#f8fafc}" +
-      ".m{max-width:85%;padding:8px 12px;border-radius:12px;font-size:14px;line-height:1.45;margin:6px 0;white-space:pre-wrap;word-wrap:break-word}" +
-      ".u{margin-left:auto;background:" + c + ";color:#fff}.a{background:#fff;border:1px solid #e2e8f0;color:#0f172a}" +
-      ".cards{display:flex;gap:8px;overflow-x:auto;margin:4px 0 8px}" +
-      ".card{flex:0 0 140px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;text-decoration:none;color:#0f172a;font-size:12px;overflow:hidden}" +
-      ".card img,.card video{width:100%;height:120px;object-fit:cover;display:block;background:#f1f5f9}" +
-      ".card div{padding:6px 8px}.card span{color:#64748b;display:block}" +
-      "form{display:flex;border-top:1px solid #e2e8f0}" +
-      "input{flex:1;border:0;padding:12px;font-size:14px;outline:none}" +
-      "form button{border:0;background:none;color:" + c + ";font-weight:600;padding:0 14px;cursor:pointer}" +
-      "</style>" +
-      '<div class="box" role="dialog" aria-label="Chat"><div class="hd"><span></span><button aria-label="Close">&times;</button></div>' +
-      '<div class="log" aria-live="polite"></div>' +
-      '<form><input maxlength="1000" placeholder="Type your question" aria-label="Message"><button>Send</button></form></div>' +
-      '<button class="fab" aria-label="Open chat">&#128172;</button>';
+  var ICON = {
+    chat: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
+    close: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    send: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg>',
+    play: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>',
+    back: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+    up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-8c1.7 0 2.5 1 2.2 2.7L12.6 9H19a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7"/></svg>',
+    down: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 13V4h3v9zM17 13l-4 8c-1.7 0-2.5-1-2.2-2.7l.6-3.3H5a2 2 0 0 1-2-2.3l1.2-7A2 2 0 0 1 6.2 4H17"/></svg>',
+  };
+  function icon(name) { var s = el("span", { class: "ic" }); s.innerHTML = ICON[name]; return s; }
 
-    var box = root.querySelector(".box"), log = root.querySelector(".log");
-    var form = root.querySelector("form"), input = root.querySelector("input");
-    root.querySelector(".hd span").textContent = cfg.name;
-    root.querySelector(".fab").onclick = function () { box.classList.toggle("open"); if (box.classList.contains("open")) input.focus(); };
-    root.querySelector(".hd button").onclick = function () { box.classList.remove("open"); };
-
-    function add(cls, text) {
-      var m = el("div", "m " + cls, text);
-      log.appendChild(m);
-      log.scrollTop = log.scrollHeight;
-      return m;
-    }
-    function addCards(cards) {
-      if (!cards || !cards.length) return;
-      var row = el("div", "cards");
-      cards.forEach(function (k) {
-        var a = el("a", "card");
-        if (k.type === "product") {
-          a.href = "/products/" + k.handle;
-          if (k.imageUrl) { var i = el("img"); i.src = k.imageUrl; i.alt = k.title; i.loading = "lazy"; a.appendChild(i); }
-          var d = el("div", null, k.title); if (k.price) d.appendChild(el("span", null, k.price)); a.appendChild(d);
-        } else {
-          var src = API.replace("/api/public", "") + k.url;
-          if (k.kind === "VIDEO") { var v = el("video"); v.src = src; v.controls = true; v.muted = true; v.playsInline = true; a.appendChild(v); }
-          else { var im = el("img"); im.src = src; im.alt = k.productTitle; a.appendChild(im); a.href = src; a.target = "_blank"; }
-          a.appendChild(el("div", null, k.productTitle));
-        }
-        row.appendChild(a);
-      });
-      log.appendChild(row);
-      log.scrollTop = log.scrollHeight;
-    }
-
-    add("a", cfg.greeting);
-    var busy = false;
-    form.onsubmit = function (e) {
-      e.preventDefault();
-      var text = input.value.trim();
-      if (!text || busy) return;
-      busy = true;
-      input.value = "";
-      add("u", text);
-      var t = add("a", "…");
-      fetch(API + "/chat/" + KEY, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, conversationId: convo, visitorId: visitor, productHandle: handle || undefined }),
-      })
-        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error); return j; }); })
-        .then(function (j) {
-          convo = j.conversationId;
-          sessionStorage.setItem("aichat_convo", convo);
-          t.textContent = j.reply;
-          addCards(j.cards);
-        })
-        .catch(function () { t.textContent = "Sorry, something went wrong. Please try again."; })
-        .finally(function () { busy = false; });
-    };
+  /** Safe rich text: links for URLs, **bold**, line breaks. Never uses innerHTML for content. */
+  function richText(text) {
+    var frag = document.createDocumentFragment();
+    String(text).split(/(\*\*[^*]+\*\*|https?:\/\/[^\s)]+)/g).forEach(function (part) {
+      if (!part) return;
+      if (/^\*\*[^*]+\*\*$/.test(part)) frag.appendChild(el("strong", { text: part.slice(2, -2) }));
+      else if (/^https?:\/\//.test(part)) {
+        var tail = (part.match(/[.,;:!?]+$/) || [""])[0];
+        var url = tail ? part.slice(0, -tail.length) : part;
+        var a = el("a", { href: url, text: url.replace(/^https?:\/\/(www\.)?/, "") });
+        try { if (new URL(url).host !== location.host) { a.target = "_blank"; a.rel = "noopener"; } } catch (e) {}
+        frag.appendChild(a);
+        if (tail) frag.appendChild(document.createTextNode(tail));
+      } else frag.appendChild(document.createTextNode(part));
+    });
+    return frag;
   }
+
+  function contrast(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    var r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6 ? "#1d1b19" : "#ffffff";
+  }
+
+  function mediaUrl(u) { return /^https?:/.test(u) ? u : ORIGIN + u; }
+
+  // ---------- network ----------
+  function post(path, body) {
+    return fetch(API + "/chat/" + KEY + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.error || "Request failed");
+        return j;
+      });
+    });
+  }
+
+  function react(target, id, reaction, row) {
+    var k = target + ":" + id;
+    var next = reactions[k] === reaction ? null : reaction;
+    if (next) reactions[k] = next; else delete reactions[k];
+    lsSet("reactions", JSON.stringify(reactions));
+    row.querySelectorAll("button[data-r]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-r") === next)); });
+    var body = { visitorId: visitor, reaction: next };
+    body[target === "asset" ? "assetId" : "messageId"] = id;
+    post("/feedback", body).catch(function () {});
+  }
+
+  // ---------- styles ----------
+  function css() {
+    var c = cfg.color || "#8C4A2F";
+    var on = contrast(c);
+    var font = design.font === "serif" ? "var(--font-heading--family, Georgia, 'Times New Roman', serif)"
+      : design.font === "sans" ? "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" : "inherit";
+    var r = design.radius;
+    var side = design.position === "left" ? "left" : "right";
+    return [
+      ":host{all:initial}",
+      "*{box-sizing:border-box}",
+      ".w{--a:" + c + ";--on:" + on + ";--bg:" + design.background + ";--sf:" + design.surface + ";--tx:" + design.text + ";--r:" + r + "px;",
+      "position:fixed;" + side + ":20px;bottom:20px;z-index:2147483000;font-family:" + font + ";color:var(--tx);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}",
+      ".ic{display:inline-flex;line-height:0}",
+      "button{font:inherit;color:inherit;cursor:pointer}",
+      "button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--a);outline-offset:2px}",
+      ".fab{display:flex;align-items:center;gap:8px;min-height:52px;padding:0 20px;border:0;border-radius:999px;background:var(--a);color:var(--on);box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:14px;letter-spacing:.08em;text-transform:uppercase;transition:transform .2s}",
+      ".fab:hover{transform:translateY(-2px)}",
+      ".fab.icon{width:56px;height:56px;padding:0;justify-content:center}",
+      ".fab[hidden]{display:none}",
+      ".box{position:absolute;" + side + ":0;bottom:68px;width:" + design.width + "px;max-width:calc(100vw - 40px);height:min(640px,calc(100vh - 110px));background:var(--bg);border-radius:var(--r);box-shadow:0 18px 50px rgba(0,0,0,.22);display:none;flex-direction:column;overflow:hidden;border:1px solid rgba(0,0,0,.06)}",
+      ".w.nofab .box{bottom:0}",
+      ".box.open{display:flex;animation:pop .22s ease-out}",
+      "@keyframes pop{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}",
+      ".hd{display:flex;align-items:center;gap:10px;padding:14px 14px 12px 18px;background:var(--a);color:var(--on)}",
+      ".hd h2{margin:0;font-size:17px;font-weight:600;letter-spacing:.01em;font-family:inherit}",
+      ".hd p{margin:0;font-size:12px;opacity:.85}",
+      ".hd .t{flex:1;min-width:0}",
+      ".lang{border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;padding:4px 12px;min-height:32px;font-size:13px}",
+      ".x{border:0;background:transparent;color:inherit;width:40px;height:40px;border-radius:50%;display:grid;place-items:center}",
+      ".x:hover{background:rgba(255,255,255,.15)}",
+      ".pd{display:flex;gap:12px;align-items:center;padding:12px 16px;background:var(--sf);border-bottom:1px solid rgba(0,0,0,.07)}",
+      ".pd[hidden]{display:none}",
+      ".pd img{width:52px;height:64px;object-fit:cover;border-radius:calc(var(--r)/2);background:#eee;flex:0 0 auto}",
+      ".pd .k{font-size:11px;letter-spacing:.12em;text-transform:uppercase;opacity:.6}",
+      ".pd .n{font-weight:600;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".pd .m{font-size:13px;opacity:.8}",
+      ".pd .m b{font-weight:600;color:var(--a)}",
+      ".pd .i{min-width:0;flex:1}",
+      ".log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}",
+      ".msg,.row,.chips,.fb,.sec{flex-shrink:0}",
+      ".msg{max-width:86%;padding:10px 14px;border-radius:var(--r);white-space:pre-wrap;word-wrap:break-word}",
+      ".msg a{color:inherit;text-decoration:underline}",
+      ".a{background:var(--sf);border:1px solid rgba(0,0,0,.07);border-end-start-radius:4px;align-self:flex-start}",
+      ".u{background:var(--a);color:var(--on);border-end-end-radius:4px;align-self:flex-end}",
+      ".fb{display:flex;gap:4px;margin:-4px 0 2px;align-self:flex-start}",
+      ".fb button{border:1px solid rgba(0,0,0,.1);background:var(--sf);border-radius:999px;width:34px;height:30px;display:grid;place-items:center;opacity:.65}",
+      ".fb button:hover,.fb button[aria-pressed=true]{opacity:1;border-color:var(--a);color:var(--a)}",
+      ".sec{font-size:11px;letter-spacing:.14em;text-transform:uppercase;opacity:.6;margin:6px 0 -2px}",
+      ".chips{display:flex;flex-wrap:wrap;gap:8px}",
+      ".chip{border:1px solid var(--a);color:var(--a);background:transparent;border-radius:999px;padding:8px 14px;min-height:40px;font-size:14px;text-align:start;transition:background .15s,color .15s}",
+      ".chip:hover{background:var(--a);color:var(--on)}",
+      ".row{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x mandatory}",
+      ".card{flex:0 0 136px;scroll-snap-align:start;border:1px solid rgba(0,0,0,.08);border-radius:var(--r);background:var(--sf);overflow:hidden;text-decoration:none;color:inherit;padding:0;text-align:start;display:block}",
+      ".card .th{position:relative;height:170px;background:#e9e4dc}",
+      ".card img,.card video{width:100%;height:100%;object-fit:cover;display:block}",
+      ".card .pl{position:absolute;inset:0;display:grid;place-items:center}",
+      ".card .pl span{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.92);color:var(--a);display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.2)}",
+      ".card .cp{padding:8px 10px;font-size:13px;line-height:1.35}",
+      ".card .cp small{display:block;opacity:.7}",
+      ".typing{display:flex;gap:4px;padding:14px}",
+      ".typing i{width:7px;height:7px;border-radius:50%;background:var(--a);opacity:.4;animation:b 1s infinite}",
+      ".typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}",
+      "@keyframes b{0%,100%{opacity:.25;transform:none}50%{opacity:1;transform:translateY(-3px)}}",
+      "form{display:flex;gap:8px;padding:12px;border-top:1px solid rgba(0,0,0,.07);background:var(--sf)}",
+      "input{flex:1;min-width:0;border:1px solid rgba(0,0,0,.15);border-radius:999px;padding:0 16px;min-height:46px;font:inherit;font-size:15px;color:var(--tx);background:var(--bg)}",
+      "input:focus{outline:none;border-color:var(--a)}",
+      ".snd{width:46px;height:46px;border:0;border-radius:50%;background:var(--a);color:var(--on);display:grid;place-items:center;flex:0 0 auto}",
+      ".snd:disabled{opacity:.5;cursor:default}",
+      "[dir=rtl] .snd .ic,[dir=rtl] .vw .bk .ic{transform:scaleX(-1)}",
+      ".vw{position:absolute;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:2}",
+      ".vw.open{display:flex}",
+      ".vw .vh{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(0,0,0,.07)}",
+      ".vw .vh b{flex:1;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".vw .bk{border:0;background:transparent;width:40px;height:40px;border-radius:50%;display:grid;place-items:center}",
+      ".vw .st{flex:1;position:relative;background:#111;min-height:0;overflow:hidden}",
+      ".vw .st video,.vw .st img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}",
+      ".vw .rx{padding:14px 16px 18px;text-align:center}",
+      ".vw .rx p{margin:0 0 10px;font-size:14px}",
+      ".vw .rx div{display:flex;justify-content:center;gap:10px}",
+      ".vw .rx button{width:52px;height:52px;border-radius:50%;border:1px solid rgba(0,0,0,.12);background:var(--sf);font-size:22px;transition:transform .15s}",
+      ".vw .rx button:hover{transform:scale(1.08)}",
+      ".vw .rx button[aria-pressed=true]{border-color:var(--a);box-shadow:0 0 0 2px var(--a)}",
+      ".sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}",
+      "@media (max-width:520px){.box{position:fixed;inset:0;width:100%;max-width:none;height:100%;border-radius:0;bottom:0}.w.on .fab{display:none}}",
+      "@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}",
+    ].join("");
+  }
+
+  // ---------- build ----------
+  function mount() {
+    var host = el("div", { "data-ai-chat": "" });
+    document.body.appendChild(host);
+    root = host.attachShadow({ mode: "open" });
+    var style = el("style", { text: css() });
+
+    ui.fab = el("button", { class: "fab" + (design.launcher === "icon" ? " icon" : ""), type: "button", "aria-expanded": "false", onclick: toggle });
+    ui.fab.appendChild(icon("chat"));
+    ui.fabLabel = el("span");
+    ui.fab.appendChild(ui.fabLabel);
+    if (design.launcher === "hidden") ui.fab.hidden = true;
+
+    ui.title = el("h2", { id: "aic-t" });
+    ui.sub = el("p");
+    ui.lang = el("button", { class: "lang", type: "button", onclick: switchLang });
+    ui.x = el("button", { class: "x", type: "button", onclick: close }, [icon("close")]);
+    var hd = el("div", { class: "hd" }, [el("div", { class: "t" }, [ui.title, ui.sub]), design.arabic ? ui.lang : null, ui.x]);
+
+    ui.pImg = el("img", { alt: "" });
+    ui.pKicker = el("div", { class: "k" });
+    ui.pName = el("div", { class: "n" });
+    ui.pMeta = el("div", { class: "m" });
+    ui.pd = el("div", { class: "pd", hidden: true }, [ui.pImg, el("div", { class: "i" }, [ui.pKicker, ui.pName, ui.pMeta])]);
+
+    ui.log = el("div", { class: "log", "aria-live": "polite", "aria-relevant": "additions" });
+    ui.intro = el("div", { style: "display:contents" });
+    ui.thread = el("div", { style: "display:contents" });
+    ui.log.appendChild(ui.intro);
+    ui.log.appendChild(ui.thread);
+
+    ui.input = el("input", { maxlength: "1000", autocomplete: "off" });
+    ui.send = el("button", { class: "snd", type: "submit" }, [icon("send")]);
+    ui.form = el("form", { onsubmit: function (e) { e.preventDefault(); ask(ui.input.value); } }, [ui.input, ui.send]);
+
+    // Media viewer (video player / image) with emoji feedback.
+    ui.vTitle = el("b");
+    ui.vBack = el("button", { class: "bk", type: "button", onclick: closeViewer }, [icon("back")]);
+    ui.vStage = el("div", { class: "st" });
+    ui.vAsk = el("p");
+    ui.vRow = el("div");
+    ui.vw = el("div", { class: "vw", role: "dialog", "aria-modal": "true" }, [
+      el("div", { class: "vh" }, [ui.vBack, ui.vTitle]),
+      ui.vStage,
+      el("div", { class: "rx" }, [ui.vAsk, ui.vRow]),
+    ]);
+
+    ui.box = el("div", { class: "box", role: "dialog", "aria-labelledby": "aic-t" }, [hd, ui.pd, ui.log, ui.form, ui.vw]);
+    ui.w = el("div", { class: "w" + (design.launcher === "hidden" ? " nofab" : "") }, [ui.box, ui.fab]);
+    ui.box.addEventListener("keydown", onKey);
+    root.appendChild(style);
+    root.appendChild(ui.w);
+
+    applyLang();
+    chatLog.forEach(function (m) { addMessage(m, true); });
+    refreshProduct();
+  }
+
+  function applyLang() {
+    ui.box.setAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+    ui.box.setAttribute("lang", lang);
+    ui.title.textContent = (lang === "ar" && design.nameAr) || cfg.name;
+    ui.sub.textContent = d("subtitle") || "";
+    ui.sub.hidden = !ui.sub.textContent;
+    ui.lang.textContent = t("switchLang");
+    ui.lang.setAttribute("aria-label", t("switchLabel"));
+    ui.x.setAttribute("aria-label", t("close"));
+    ui.fabLabel.textContent = design.launcher === "label" ? d("launcherLabel") || "" : "";
+    ui.fab.setAttribute("aria-label", t("open"));
+    ui.input.placeholder = d("placeholder") || "";
+    ui.input.setAttribute("aria-label", t("message"));
+    ui.send.setAttribute("aria-label", t("send"));
+    ui.vBack.setAttribute("aria-label", t("back"));
+    renderIntro();
+    renderProduct();
+  }
+
+  function switchLang() {
+    lang = lang === "ar" ? "en" : "ar";
+    lsSet("lang", lang);
+    applyLang();
+  }
+
+  function renderProduct() {
+    if (!ui.pd) return;
+    var p = product;
+    if (!p || !p.title) { ui.pd.hidden = true; return; }
+    ui.pd.hidden = false;
+    var img = p.image || (productData && productData.product && productData.product.imageUrl);
+    ui.pImg.hidden = !img;
+    if (img) ui.pImg.src = img;
+    ui.pKicker.textContent = t("viewing");
+    ui.pName.textContent = p.title;
+    ui.pMeta.textContent = "";
+    var opts = Object.keys(p.options || {}).map(function (k) { return p.options[k]; });
+    if (opts.length) ui.pMeta.appendChild(document.createTextNode(opts.join(" · ") + (p.price ? "  ·  " : "")));
+    if (p.price) ui.pMeta.appendChild(el("b", { text: p.price }));
+    if (p.available === false) ui.pMeta.appendChild(document.createTextNode("  ·  " + t("soldOut")));
+  }
+
+  function renderIntro() {
+    if (!ui.intro) return;
+    ui.intro.textContent = "";
+    var greeting = (lang === "ar" && design.greetingAr) || cfg.greeting;
+    if (greeting) ui.intro.appendChild(el("div", { class: "msg a", dir: "auto" }, [richText(greeting)]));
+    var data = productData;
+    if (!data) return;
+    var qs = (data.questions || []).map(function (q) { return lang === "ar" && q.textAr ? q.textAr : q.text; }).filter(Boolean);
+    if (design.showQuestions && qs.length) {
+      ui.intro.appendChild(el("div", { class: "sec", text: t("suggested") }));
+      ui.intro.appendChild(el("div", { class: "chips" }, qs.map(function (q) {
+        return el("button", { class: "chip", type: "button", dir: "auto", onclick: function () { ask(q); } }, [q]);
+      })));
+    }
+    if (design.showMedia && data.media && data.media.length) {
+      ui.intro.appendChild(el("div", { class: "sec", text: d("mediaHeading") }));
+      ui.intro.appendChild(mediaRow(data.media.map(function (m) {
+        return { id: m.id, kind: m.kind, url: m.url, title: m.title };
+      })));
+    }
+  }
+
+  function mediaRow(items) {
+    return el("div", { class: "row" }, items.map(function (m) {
+      var src = mediaUrl(m.url);
+      var th = el("div", { class: "th" });
+      if (m.kind === "VIDEO") {
+        th.appendChild(el("video", { src: src + "#t=0.1", muted: true, playsinline: true, preload: "metadata", "aria-hidden": "true", tabindex: "-1" }));
+        th.appendChild(el("div", { class: "pl" }, [el("span", null, [icon("play")])]));
+      } else {
+        th.appendChild(el("img", { src: src, alt: "", loading: "lazy" }));
+      }
+      var label = m.title || d("mediaHeading") || "";
+      return el("button", {
+        class: "card", type: "button",
+        "aria-label": (m.kind === "VIDEO" ? t("play") + ": " : "") + label,
+        onclick: function () { openViewer(m); },
+      }, [th, el("div", { class: "cp", dir: "auto", text: label })]);
+    }));
+  }
+
+  function productRow(cards) {
+    return el("div", { class: "row" }, cards.map(function (k) {
+      var th = el("div", { class: "th" });
+      if (k.imageUrl) th.appendChild(el("img", { src: k.imageUrl, alt: "", loading: "lazy" }));
+      var base = (window.Shopify && Shopify.routes && Shopify.routes.root) || "/";
+      return el("a", { class: "card", href: base + "products/" + encodeURIComponent(k.handle) }, [
+        th, el("div", { class: "cp" }, [k.title, k.price ? el("small", { text: k.price }) : null]),
+      ]);
+    }));
+  }
+
+  function feedbackRow(messageId) {
+    var row = el("div", { class: "fb" });
+    [["like", "up", "helpful"], ["dislike", "down", "notHelpful"]].forEach(function (x) {
+      row.appendChild(el("button", {
+        type: "button", "data-r": x[0], "aria-label": t(x[2]),
+        "aria-pressed": String(reactions["message:" + messageId] === x[0]),
+        onclick: function () { react("message", messageId, x[0], row); },
+      }, [icon(x[1])]));
+    });
+    return row;
+  }
+
+  function addMessage(m, restoring) {
+    var node = el("div", { class: "msg " + (m.role === "user" ? "u" : "a"), dir: "auto" }, [richText(m.text)]);
+    ui.thread.appendChild(node);
+    if (m.role === "assistant") {
+      var cards = m.cards || [];
+      var prods = cards.filter(function (c) { return c.type === "product"; });
+      var media = cards.filter(function (c) { return c.type === "media"; }).map(function (c) {
+        return { id: (c.url.match(/media\/([^/?#]+)/) || [])[1], kind: c.kind, url: c.url, title: c.title || c.productTitle };
+      });
+      if (prods.length) ui.thread.appendChild(productRow(prods));
+      if (media.length) ui.thread.appendChild(mediaRow(media));
+      if (design.showFeedback && m.id) ui.thread.appendChild(feedbackRow(m.id));
+    }
+    if (!restoring) {
+      chatLog.push(m);
+      chatLog = chatLog.slice(-30);
+      ssSet("history", JSON.stringify(chatLog));
+    }
+    scrollDown();
+    return node;
+  }
+
+  function scrollDown() { ui.log.scrollTop = ui.log.scrollHeight; }
+
+  // ---------- viewer ----------
+  function openViewer(m) {
+    ui.viewing = m;
+    ui.vTitle.textContent = m.title || d("mediaHeading") || "";
+    ui.vw.setAttribute("aria-label", ui.vTitle.textContent);
+    ui.vStage.textContent = "";
+    var src = mediaUrl(m.url);
+    if (m.kind === "VIDEO") ui.vStage.appendChild(el("video", { src: src, controls: true, autoplay: true, playsinline: true }));
+    else ui.vStage.appendChild(el("img", { src: src, alt: ui.vTitle.textContent }));
+    ui.vAsk.textContent = m.kind === "VIDEO" ? t("react") : t("reactImage");
+    ui.vRow.textContent = "";
+    if (design.showFeedback && m.id) {
+      EMOJI.forEach(function (e) {
+        ui.vRow.appendChild(el("button", {
+          type: "button", "data-r": e[0], "aria-label": t(e[0]),
+          "aria-pressed": String(reactions["asset:" + m.id] === e[0]),
+          onclick: function () { react("asset", m.id, e[0], ui.vRow); },
+        }, [e[1]]));
+      });
+    }
+    ui.vAsk.hidden = !ui.vRow.childNodes.length;
+    ui.vw.classList.add("open");
+    ui.vBack.focus();
+  }
+
+  function closeViewer() {
+    var v = ui.vStage.querySelector("video");
+    if (v) v.pause();
+    ui.vStage.textContent = "";
+    ui.vw.classList.remove("open");
+    ui.viewing = null;
+    ui.input.focus();
+  }
+
+  // ---------- open / close / keyboard ----------
+  function open() {
+    if (!root) { pendingOpen = pendingOpen || {}; return; }
+    if (isOpen) return;
+    lastFocus = document.activeElement;
+    isOpen = true;
+    ui.box.classList.add("open");
+    ui.w.classList.add("on");
+    ui.fab.setAttribute("aria-expanded", "true");
+    refreshProduct();
+    setTimeout(function () { ui.input.focus(); scrollDown(); }, 30);
+  }
+
+  function close() {
+    if (!isOpen) return;
+    if (ui.vw.classList.contains("open")) closeViewer();
+    isOpen = false;
+    ui.box.classList.remove("open");
+    ui.w.classList.remove("on");
+    ui.fab.setAttribute("aria-expanded", "false");
+    if (lastFocus && lastFocus.focus) lastFocus.focus(); else if (!ui.fab.hidden) ui.fab.focus();
+  }
+
+  function toggle() { if (isOpen) close(); else open(); }
+
+  function onKey(e) {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      if (ui.vw.classList.contains("open")) closeViewer(); else close();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    // Keep focus inside the open panel (or the viewer).
+    var scope = ui.vw.classList.contains("open") ? ui.vw : ui.box;
+    var f = Array.prototype.filter.call(scope.querySelectorAll("button,a[href],input,video[controls]"), function (x) {
+      return !x.disabled && x.offsetParent !== null && (scope !== ui.box || !ui.vw.contains(x));
+    });
+    if (!f.length) return;
+    var first = f[0], last = f[f.length - 1], active = root.activeElement;
+    if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+  }
+
+  // ---------- ask ----------
+  function ask(text) {
+    text = String(text || "").trim();
+    if (!text || busy) return;
+    if (!isOpen) open();
+    busy = true;
+    ui.send.disabled = true;
+    ui.input.value = "";
+    addMessage({ role: "user", text: text });
+    var typing = el("div", { class: "msg a typing", role: "status", "aria-label": t("thinking") }, [el("i"), el("i"), el("i")]);
+    ui.thread.appendChild(typing);
+    scrollDown();
+    var p = product || {};
+    post("", {
+      message: text,
+      conversationId: convo,
+      visitorId: visitor,
+      productHandle: p.handle || undefined,
+      productContext: p.title ? { variant: p.variant || undefined, options: p.options, price: p.price || undefined, available: p.available } : undefined,
+      language: lang,
+    })
+      .then(function (j) {
+        convo = j.conversationId;
+        ssSet("convo", convo);
+        typing.remove();
+        addMessage({ role: "assistant", text: j.reply, cards: j.cards, id: j.messageId });
+      })
+      .catch(function () {
+        typing.remove();
+        ui.thread.appendChild(el("div", { class: "msg a", role: "alert", text: t("error") }));
+        scrollDown();
+      })
+      .then(function () {
+        busy = false;
+        ui.send.disabled = false;
+      });
+  }
+
+  // ---------- public API ----------
+  window.AIChat = {
+    version: VERSION,
+    open: open,
+    close: close,
+    toggle: toggle,
+    ask: function (q) { if (!root) { pendingOpen = { ask: q }; return; } open(); ask(q); },
+    setProduct: function (p) {
+      override = p ? {
+        handle: p.handle, title: p.title, image: p.image, price: p.price,
+        variant: p.variant, options: p.options || {}, available: p.available,
+      } : null;
+      refreshProduct();
+    },
+  };
+  document.addEventListener("click", function (e) {
+    var trigger = e.target && e.target.closest && e.target.closest("[data-ai-chat-open]");
+    if (!trigger) return;
+    e.preventDefault();
+    var q = trigger.getAttribute("data-ai-chat-ask");
+    if (q) window.AIChat.ask(q); else open();
+  });
+
+  // ---------- start ----------
+  fetch(API + "/chat/" + KEY + "/config")
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (c) {
+      if (!c) return;
+      cfg = c;
+      design = c.design || {
+        background: "#FBF8F3", surface: "#FFFFFF", text: "#2A2724", font: "theme", radius: 14, width: 380,
+        position: "right", launcher: "icon", launcherLabel: "", productPagesOnly: false, subtitle: "",
+        placeholder: "Type your question", arabic: false, showQuestions: true, showMedia: true,
+        mediaHeading: "How to wear", showFeedback: true,
+      };
+      if (design.productPagesOnly && !handleFromUrl()) return;
+      mount();
+      window.dispatchEvent(new CustomEvent("ai-chat:ready"));
+      if (pendingOpen) {
+        var po = pendingOpen;
+        pendingOpen = null;
+        if (po.ask) window.AIChat.ask(po.ask); else open();
+      }
+    })
+    .catch(function () {});
 })();

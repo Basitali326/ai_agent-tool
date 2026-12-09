@@ -2,18 +2,22 @@
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
 import type { Asset, Product } from "@/lib/types";
-import { Alert, PageHeader, useLoad } from "@/components/ui";
+import { Alert, PageHeader } from "@/components/ui";
 import StoreProductPicker from "@/components/StoreProductPicker";
-import AssetGrid from "@/components/AssetGrid";
+import MediaLibrary from "@/components/MediaLibrary";
+import MediaUpload from "@/components/MediaUpload";
+import SourceTabs from "@/components/SourceTabs";
 
 export default function Images() {
   const [sel, setSel] = useState<{ storeId: string; product: Product | null }>({ storeId: "", product: null });
+  const [tab, setTab] = useState<"upload" | "ai">("upload");
   const [prompt, setPrompt] = useState("");
+  const [title, setTitle] = useState("");
   const [size, setSize] = useState("1024x1024");
   const [useProductImage, setUseProductImage] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { data: assets, reload } = useLoad(useCallback(() => api<Asset[]>("/assets?kind=IMAGE&take=24"), []));
+  const [refresh, setRefresh] = useState(0);
   const onPick = useCallback((v: typeof sel) => setSel(v), []);
 
   async function generate(e: React.FormEvent) {
@@ -22,9 +26,11 @@ export default function Images() {
     setBusy(true);
     setError("");
     try {
-      await api("/generate/image", { method: "POST", json: { storeId: sel.storeId, productId: sel.product.id, prompt, size, useProductImage } });
+      const a = await api<Asset>("/generate/image", { method: "POST", json: { storeId: sel.storeId, productId: sel.product.id, prompt, size, useProductImage } });
+      if (title.trim()) await api(`/assets/${a.id}`, { method: "PATCH", json: { title: title.trim() } });
       setPrompt("");
-      await reload();
+      setTitle("");
+      setRefresh((r) => r + 1);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -34,32 +40,44 @@ export default function Images() {
 
   return (
     <>
-      <PageHeader title="Image studio" sub="Generate product images with OpenAI. New images wait for approval." />
+      <PageHeader title="Image studio" sub="Your image library per product: upload photos or generate them with AI. Approved images show on the Shopify product and in the chat." />
       <Alert msg={error} />
-      <form onSubmit={generate} className="card mb-8 space-y-4">
+      <div className="card mb-8 space-y-5">
         <StoreProductPicker onChange={onPick} />
         <div>
-          <label htmlFor="prompt" className="label">Prompt</label>
-          <textarea id="prompt" rows={3} required className="input" placeholder="Same abaya with a hidden shoulder zip, studio light, white background" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+          <SourceTabs value={tab} onChange={setTab} />
+          {tab === "upload" ? (
+            <MediaUpload kind="IMAGE" storeId={sel.storeId} productId={sel.product?.id} onDone={() => setRefresh((r) => r + 1)} />
+          ) : (
+            <form onSubmit={generate} className="space-y-4">
+              <div>
+                <label htmlFor="prompt" className="label">Prompt</label>
+                <textarea id="prompt" rows={3} required className="input" placeholder="Same abaya with a hidden shoulder zip, studio light, white background" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+              </div>
+              <div className="flex flex-wrap items-end gap-4">
+                <div className="min-w-56 flex-1">
+                  <label htmlFor="ititle" className="label">Title shown in the chat</label>
+                  <input id="ititle" className="input" maxLength={80} placeholder="Hidden shoulder zip" value={title} onChange={(e) => setTitle(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="size" className="label">Size</label>
+                  <select id="size" className="input" value={size} onChange={(e) => setSize(e.target.value)}>
+                    <option value="1024x1024">Square 1024×1024</option>
+                    <option value="1024x1536">Portrait 1024×1536</option>
+                    <option value="1536x1024">Landscape 1536×1024</option>
+                  </select>
+                </div>
+                <button className="btn-primary ml-auto" disabled={busy || !sel.product}>{busy ? "Generating… (~30s)" : "Generate image"}</button>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={useProductImage} disabled={!sel.product?.imageUrl} onChange={(e) => setUseProductImage(e.target.checked)} />
+                Edit the product photo (keeps the real garment)
+              </label>
+            </form>
+          )}
         </div>
-        <div className="flex flex-wrap items-end gap-4">
-          <div>
-            <label htmlFor="size" className="label">Size</label>
-            <select id="size" className="input" value={size} onChange={(e) => setSize(e.target.value)}>
-              <option value="1024x1024">Square 1024×1024</option>
-              <option value="1024x1536">Portrait 1024×1536</option>
-              <option value="1536x1024">Landscape 1536×1024</option>
-            </select>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={useProductImage} disabled={!sel.product?.imageUrl} onChange={(e) => setUseProductImage(e.target.checked)} />
-            Edit the product photo (keeps the real garment)
-          </label>
-          <button className="btn-primary ml-auto" disabled={busy || !sel.product}>{busy ? "Generating… (~30s)" : "Generate image"}</button>
-        </div>
-      </form>
-      <h2 className="mb-3 text-lg font-semibold">Recent images</h2>
-      {assets ? <AssetGrid assets={assets} /> : <div className="skeleton h-48" />}
+      </div>
+      {sel.storeId && <MediaLibrary kind="IMAGE" storeId={sel.storeId} productId={sel.product?.id} refresh={refresh} />}
     </>
   );
 }

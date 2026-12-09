@@ -44,6 +44,8 @@ model Store {
   assets      Asset[]
   chatbot     Chatbot?
   conversations Conversation[]
+  questions   ProductQuestion[]
+  feedback    Feedback[]
 }
 
 model Product {
@@ -59,14 +61,18 @@ model Product {
   status      String  @default("ACTIVE")
   store     Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
   assets    Asset[]
+  questions ProductQuestion[]
 
   @@index([storeId])
 }
 
-// Generated image or video. status: GENERATING | PENDING | APPROVED | REJECTED | FAILED
+// Generated or uploaded image or video. status: GENERATING | PENDING | APPROVED | REJECTED | FAILED
+// Approved assets are published to the Shopify product and shown in the storefront chat.
 model Asset {
   id             String    @id @default(cuid())
   kind           String // IMAGE | VIDEO
+  source         String    @default("AI") // AI (generated) | UPLOAD (from the library)
+  title          String    @default("") // shown on the chat card, e.g. "How to wear seated"
   storeId        String
   productId      String
   prompt         String
@@ -81,8 +87,45 @@ model Asset {
   updatedAt      DateTime  @updatedAt
   store          Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
   product        Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  feedback       Feedback[]
 
   @@index([status])
+  @@index([productId, status])
+}
+
+// Pre-written questions shown as tap-to-ask chips in the chat. productId null = default for every product.
+model ProductQuestion {
+  id        String   @id @default(cuid())
+  storeId   String
+  productId String?
+  text      String
+  textAr    String   @default("")
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product   Product? @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, productId])
+}
+
+// Shopper reactions from the storefront chat, on a reply (messageId) or on a video/image (assetId).
+// reaction: love | like | meh | dislike
+model Feedback {
+  id        String   @id @default(cuid())
+  storeId   String
+  visitorId String
+  assetId   String?
+  messageId String?
+  reaction  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  asset     Asset?   @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  message   ChatMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+  @@index([assetId])
+  @@index([messageId])
 }
 
 model TrainingExample {
@@ -116,6 +159,7 @@ model Chatbot {
   color        String   @default("#0f172a")
   instructions String   @default("") // extra rules for this store's bot
   origins      String   @default("") // extra allowed origins (custom domains), comma separated
+  design       String   @default("{}") // JSON widget design settings, see lib/design.ts
   updatedAt    DateTime @updatedAt
   store        Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
@@ -144,6 +188,7 @@ model ChatMessage {
   rating         Int? // 1 good, -1 bad (set by admin)
   createdAt      DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  feedback       Feedback[]
 
   @@index([conversationId, createdAt])
 }
