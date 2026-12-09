@@ -159,14 +159,15 @@ export async function publishMedia(opts: {
     c,
     `mutation($product: ProductUpdateInput!, $media: [CreateMediaInput!]) {
       productUpdate(product: $product, media: $media) {
-        product { media(last: 1) { nodes { id } } } userErrors { field message } } }`,
+        product { media(first: 250) { nodes { id } } } userErrors { field message } } }`,
     {
       product: { id: opts.productId },
       media: [{ originalSource: target.resourceUrl, mediaContentType: opts.kind, alt: opts.alt.slice(0, 500) }],
     },
   );
   const errs = res.productUpdate.userErrors;
-  const mediaId = res.productUpdate.product?.media.nodes[0]?.id;
+  // The new media is appended last. (media(last: N) without a cursor is rejected by newer API versions.)
+  const mediaId = res.productUpdate.product?.media.nodes.at(-1)?.id;
   if (errs.length || !mediaId) throw new HttpError(502, errs.map((e) => e.message).join("; ") || "Attaching media failed");
   return mediaId;
 }
