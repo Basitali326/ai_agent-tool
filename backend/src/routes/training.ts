@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { toFile } from "openai";
 import { db } from "../lib/db.js";
+import { pageQuery, paged, skipTake } from "../lib/paging.js";
 import { env } from "../lib/env.js";
 import { ah, HttpError } from "../lib/http.js";
 import { openai } from "../lib/openai.js";
@@ -13,8 +14,13 @@ export const training = Router();
 const SYSTEM = BASE_SYSTEM;
 const MIN_EXAMPLES = 10; // OpenAI requires at least 10 examples
 
-training.get("/examples", ah(async (_req, res) => {
-  res.json(await db.trainingExample.findMany({ orderBy: { createdAt: "desc" } }));
+training.get("/examples", ah(async (req, res) => {
+  const p = pageQuery.parse(req.query);
+  const [items, total] = await Promise.all([
+    db.trainingExample.findMany({ orderBy: { createdAt: "desc" }, ...skipTake(p) }),
+    db.trainingExample.count(),
+  ]);
+  res.json(paged(items, total, p));
 }));
 
 training.post("/examples", ah(async (req, res) => {
@@ -27,8 +33,13 @@ training.delete("/examples/:id", ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
-training.get("/jobs", ah(async (_req, res) => {
-  res.json(await db.fineTuneJob.findMany({ orderBy: { createdAt: "desc" } }));
+training.get("/jobs", ah(async (req, res) => {
+  const p = pageQuery.parse(req.query);
+  const [items, total] = await Promise.all([
+    db.fineTuneJob.findMany({ orderBy: { createdAt: "desc" }, ...skipTake(p) }),
+    db.fineTuneJob.count(),
+  ]);
+  res.json(paged(items, total, p));
 }));
 
 training.post("/jobs", ah(async (_req, res) => {

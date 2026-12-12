@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { extractText, getDocumentProxy } from "unpdf";
 import { db } from "../lib/db.js";
+import { pageQuery, skipTake } from "../lib/paging.js";
 import { ah, HttpError } from "../lib/http.js";
 import { clearCache, htmlToText, newFileId, saveDoc, syncKnowledge } from "../lib/knowledge.js";
 
@@ -12,17 +13,22 @@ const storeQ = z.object({ storeId: z.string().min(1) });
 export const MAX_FILE_BYTES = 3 * 1024 * 1024; // Vercel caps request bodies at 4.5 MB
 
 knowledge.get("/", ah(async (req, res) => {
-  const { storeId } = storeQ.parse(req.query);
-  const [docs, cached] = await Promise.all([
+  const { storeId, ...p } = storeQ.and(pageQuery).parse(req.query);
+  const [docs, total, cached] = await Promise.all([
     db.knowledgeDoc.findMany({
       where: { storeId },
       orderBy: [{ kind: "asc" }, { title: "asc" }],
       include: { _count: { select: { chunks: true } } },
+      ...skipTake(p),
     }),
+    db.knowledgeDoc.count({ where: { storeId } }),
     db.answerCache.count({ where: { storeId } }),
   ]);
   res.json({
     cachedAnswers: cached,
+    total,
+    page: p.page,
+    pageSize: p.pageSize,
     docs: docs.map((d) => ({ id: d.id, kind: d.kind, title: d.title, url: d.url, chars: d.chars, sections: d._count.chunks, updatedAt: d.updatedAt })),
   });
 }));

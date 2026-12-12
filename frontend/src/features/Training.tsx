@@ -2,13 +2,17 @@
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
 import { Alert, Badge, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
+import Pagination from "@/components/Pagination";
+import type { Paged } from "@/lib/types";
 
 type Example = { id: string; question: string; answer: string };
 type Job = { id: string; openaiJobId: string; baseModel: string; status: string; fineTunedModel: string | null; exampleCount: number; error: string | null; active: boolean; createdAt: string };
 
 export default function Training() {
-  const examples = useLoad(useCallback(() => api<Example[]>("/training/examples"), []));
-  const jobs = useLoad(useCallback(() => api<Job[]>("/training/jobs"), []));
+  const [exPage, setExPage] = useState(1);
+  const [jobPage, setJobPage] = useState(1);
+  const examples = useLoad(useCallback(() => api<Paged<Example>>(`/training/examples?page=${exPage}&pageSize=20`), [exPage]));
+  const jobs = useLoad(useCallback(() => api<Paged<Job>>(`/training/jobs?page=${jobPage}&pageSize=5`), [jobPage]));
   const [q, setQ] = useState("");
   const [a, setA] = useState("");
   const [test, setTest] = useState("");
@@ -38,7 +42,7 @@ export default function Training() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card space-y-4">
-          <h2 className="font-semibold">Training examples ({examples.data.length})</h2>
+          <h2 className="font-semibold">Training examples ({examples.data.total})</h2>
           <form
             className="space-y-3"
             onSubmit={(e) => {
@@ -62,7 +66,7 @@ export default function Training() {
             <button className="btn-primary" disabled={busy === "add"}>Add example</button>
           </form>
           <ul className="max-h-96 divide-y overflow-y-auto">
-            {examples.data.map((ex) => (
+            {examples.data.items.map((ex) => (
               <li key={ex.id} className="flex items-start justify-between gap-3 py-3">
                 <div className="text-sm">
                   <p className="font-medium">{ex.question}</p>
@@ -78,6 +82,7 @@ export default function Training() {
               </li>
             ))}
           </ul>
+          <Pagination page={examples.data.page} pageSize={examples.data.pageSize} total={examples.data.total} onPage={setExPage} />
         </section>
 
         <section className="space-y-6">
@@ -86,14 +91,14 @@ export default function Training() {
               <h2 className="font-semibold">Fine-tuning jobs</h2>
               <button
                 className="btn-primary"
-                disabled={busy === "train" || examples.data.length < 10}
+                disabled={busy === "train" || examples.data.total < 10}
                 onClick={() => run("train", async () => { await api("/training/jobs", { method: "POST" }); await jobs.reload(); return "Training started. It usually takes 10–60 minutes."; })}
               >
                 {busy === "train" ? "Starting…" : "Start training"}
               </button>
             </div>
-            {jobs.data.length === 0 && <p className="text-sm text-slate-500">No jobs yet.</p>}
-            {jobs.data.map((j) => (
+            {jobs.data.total === 0 && <p className="text-sm text-slate-500">No jobs yet.</p>}
+            {jobs.data.items.map((j) => (
               <div key={j.id} className="rounded-lg border border-slate-200 p-3 text-sm">
                 <div className="flex items-center justify-between gap-2">
                   <Badge s={j.status.toUpperCase()} />
@@ -110,6 +115,7 @@ export default function Training() {
                 </div>
               </div>
             ))}
+            <Pagination page={jobs.data.page} pageSize={jobs.data.pageSize} total={jobs.data.total} onPage={setJobPage} />
           </div>
 
           <form

@@ -13,5 +13,11 @@
       "maxDuration": 300,
       "includeFiles": "{dist/**,public/**}"
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/sync",
+      "schedule": "0 22 * * *"
+    }
+  ]
 }

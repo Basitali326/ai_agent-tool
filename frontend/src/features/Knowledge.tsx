@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Pagination from "@/components/Pagination";
 import { api } from "@/lib/api";
 import type { KnowledgeDoc, Store, SyncAll } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
 
-type Data = { cachedAnswers: number; docs: KnowledgeDoc[] };
+type Data = { cachedAnswers: number; docs: KnowledgeDoc[]; total: number; page: number; pageSize: number };
 
 const MAX_BYTES = 3 * 1024 * 1024;
 const KIND = { STORE: "Store info", POLICY: "Policy", PAGE: "Page", FILE: "File" } as const;
@@ -25,6 +26,7 @@ export default function Knowledge() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [openId, setOpenId] = useState("");
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (!storeId && stores.data?.[0]) setStoreId(stores.data[0].id);
@@ -32,8 +34,8 @@ export default function Knowledge() {
 
   const load = useCallback(() => {
     if (!storeId) return;
-    api<Data>(`/knowledge?storeId=${storeId}`).then(setData).catch((e: Error) => setError(e.message));
-  }, [storeId]);
+    api<Data>(`/knowledge?storeId=${storeId}&page=${page}&pageSize=25`).then(setData).catch((e: Error) => setError(e.message));
+  }, [storeId, page]);
 
   useEffect(() => {
     setData(null);
@@ -115,7 +117,7 @@ export default function Knowledge() {
   return (
     <>
       <PageHeader title="Knowledge" sub="What the chatbot answers from, without calling the AI: store policies, pages and your files.">
-        <select aria-label="Store" className="input w-56" value={storeId} onChange={(e) => setStoreId(e.target.value)}>
+        <select aria-label="Store" className="input w-56" value={storeId} onChange={(e) => { setStoreId(e.target.value); setPage(1); }}>
           {stores.data.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </PageHeader>
@@ -151,7 +153,7 @@ export default function Knowledge() {
         <>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-slate-500">
-              {data.docs.length} documents · {data.cachedAnswers} saved answers
+              {data.total} documents · {data.cachedAnswers} saved answers
             </p>
             <button className="btn-ghost" onClick={clearCache} disabled={!!busy || !data.cachedAnswers}>
               {busy === "cache" ? "Clearing…" : "Clear saved answers"}
@@ -184,6 +186,7 @@ export default function Knowledge() {
               ))}
             </div>
           )}
+          <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
           <p className="mt-3 text-xs text-slate-500">Synced items are replaced on the next sync. Removing a synced item lasts until you sync again.</p>
         </>
       )}

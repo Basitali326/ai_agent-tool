@@ -5,6 +5,7 @@ import { encrypt } from "../lib/crypto.js";
 import { ah, HttpError } from "../lib/http.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
 import { fetchClientToken, storeCreds, syncProducts, testConnection } from "../lib/shopify.js";
+import { syncStore } from "../lib/knowledge.js";
 
 export const stores = Router();
 
@@ -76,6 +77,11 @@ stores.post("/:id/test", ah(async (req, res) => {
 
 stores.post("/:id/sync", ah(async (req, res) => {
   res.json({ synced: await syncProducts(String(req.params.id)) });
+}));
+
+/** Products + store info + policies + pages in one go (Knowledge page button; the daily cron does the same). */
+stores.post("/:id/sync-all", ah(async (req, res) => {
+  res.json(await syncStore(String(req.params.id)));
 }));
 
 stores.get("/:id/products", ah(async (req, res) => {
