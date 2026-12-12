@@ -31,6 +31,7 @@ export default function Dashboard() {
   const [range, setRange] = useState<(typeof RANGES)[number]>(14);
   if (error) return <Alert msg={error} />;
   if (!data) return <PageSkeleton />;
+  if (!data.daily) return <Alert msg="The dashboard needs the latest backend. Redeploy the backend and reload this page." />;
 
   const conv = pctChange(data.conversations.week, data.conversations.prevWeek);
   const sat = data.satisfaction;
