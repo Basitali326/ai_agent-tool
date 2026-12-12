@@ -3,14 +3,14 @@ import dynamic from "next/dynamic";
 import { AuthProvider } from "@/lib/useAuth";
 import { PageSkeleton } from "@/components/ui";
 
-const Sidebar = dynamic(() => import("@/components/Sidebar"), { loading: () => <aside className="w-60 border-r bg-white" /> });
+const Sidebar = dynamic(() => import("@/components/Sidebar"), { loading: () => <aside className="hidden w-60 bg-side md:block" /> });
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthProvider>
-      <div className="flex min-h-screen">
+      <div className="min-h-screen md:flex">
         <Sidebar />
-        <main className="flex-1 overflow-x-hidden p-8">
+        <main className="min-w-0 flex-1 overflow-x-hidden px-4 py-6 md:px-9 md:py-8">
           <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
         </main>
       </div>

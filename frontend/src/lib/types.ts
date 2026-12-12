@@ -39,3 +39,7 @@ export type Chatbot = {
   storeId: string; publicKey: string; enabled: boolean; name: string; greeting: string; color: string;
   instructions: string; origins: string; shopDomain: string; widgetSrc: string; design: Design;
 };
+export type KnowledgeDoc = {
+  id: string; kind: "STORE" | "POLICY" | "PAGE" | "FILE"; title: string; url: string | null; chars: number; sections: number; updatedAt: string;
+};
+export type SyncAll = { products: number; policies: number; pages: number; info: boolean; errors: string[] };
