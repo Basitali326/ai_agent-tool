@@ -75,9 +75,14 @@ const TOOLS = [
     schema: {
       type: "object" as const,
       properties: {
-        facts: { type: "array", items: { type: "string" }, description: "e.g. ['Shops for her father, who uses a wheelchair', 'Father has a pacemaker: no magnets']" },
+        facts: { type: "array", items: { type: "string" }, description: "New facts, e.g. ['Shops for their father', 'Father has a pacemaker: no magnets']" },
+        forget: {
+          type: "array",
+          items: { type: "string" },
+          description: "Old notes the shopper has just changed, copied exactly from memory (e.g. 'Dresses with help' when they now dress themselves). Empty if none.",
+        },
       },
-      required: ["facts"],
+      required: ["facts", "forget"],
       additionalProperties: false,
     },
   },
@@ -93,9 +98,9 @@ const TOOLS = [
         forWhom: { type: "string", description: "Who will wear it, e.g. 'Her father' or 'Herself'" },
         needs: { type: "array", items: { type: "string" }, description: "The wearer's needs in short words, e.g. 'Dresses seated with help'" },
         changes: { type: "array", items: { type: "string" }, description: "Adaptations to make, e.g. 'Side zip, shoulder to hem', 'No magnets: snaps'" },
-        size: { type: "string", description: "Size or measurements if known, else empty" },
+        size: { type: "string", description: "Size or measurements the shopper gave, else empty. Full measurements are taken by the team on WhatsApp." },
         customerName: { type: "string" },
-        phone: { type: "string" },
+        phone: { type: "string", description: "UAE mobile as the shopper wrote it, e.g. 050 123 4567" },
         area: { type: "string", description: "Delivery area, e.g. 'Al Barsha, Dubai'" },
         notes: { type: "string", description: "Anything else for the tailor, or empty" },
       },
@@ -262,7 +267,7 @@ function describe(p: NonNullable<ProductRow>) {
   return [
     `id: ${p.id}`,
     `title: ${p.title}`,
-    p.price && parseFloat(p.price) > 0 ? `price from: ${p.price}` : "price: not set yet (made to order; the team confirms the price)",
+    p.price && parseFloat(p.price) > 0 ? `price from: ${p.price}` : "price: on request (not set yet; the team confirms it before anything is made)",
     p.productType && `type: ${p.productType}`,
     p.tags && `tags: ${p.tags}`,
     p.description && `description: ${p.description}`,
@@ -310,22 +315,30 @@ async function searchProducts(storeId: string, query: string, cards: Card[]) {
   const top = rows.sort((a, b) => score(b) - score(a)).slice(0, 4);
   if (!top.length) return "No matching products.";
   for (const p of top)
-    cards.push({ type: "product", id: p.id, title: p.title, handle: p.handle, price: p.price && parseFloat(p.price) > 0 ? p.price : null, imageUrl: p.imageUrl });
+    cards.push({ type: "product", id: p.id, title: p.title, handle: p.handle, price: priceOrNull(p.price), imageUrl: p.imageUrl });
   return top.map(describe).join("\n---\n");
 }
 
-async function showMedia(storeId: string, productId: string, cards: Card[]) {
+async function showMedia(storeId: string, productId: string, cards: Card[], shown: Set<string>) {
+  const product = await db.product.findFirst({ where: { id: productId, storeId }, select: { id: true, title: true, handle: true, price: true, imageUrl: true } });
+  if (!product) return "Unknown product id. Use the id of the piece you are talking about.";
+  shown.add(product.id);
   const assets = await db.asset.findMany({
-    where: { storeId, productId, status: "APPROVED" },
-    include: { product: { select: { title: true } } },
+    where: { storeId, productId: product.id, status: "APPROVED" },
     orderBy: { createdAt: "desc" },
     take: 3,
   });
-  if (!assets.length) return "There are no approved images or videos for this product yet.";
+  if (!assets.length) {
+    // Only the main photo: show that one piece, nothing else.
+    cards.push({ type: "product", id: product.id, title: product.title, handle: product.handle, price: priceOrNull(product.price), imageUrl: product.imageUrl });
+    return `There are no extra photos or videos of ${product.title} yet. Its main photo is shown. Say: "I can only show the main product photo for now."`;
+  }
   for (const a of assets)
-    cards.push({ type: "media", kind: a.kind as "IMAGE" | "VIDEO", url: `/api/public/media/${a.id}`, productTitle: a.product.title });
-  return `Shown ${assets.length} item(s) to the shopper.`;
+    cards.push({ type: "media", kind: a.kind as "IMAGE" | "VIDEO", url: `/api/public/media/${a.id}`, productTitle: product.title });
+  return `Shown ${assets.length} photo(s)/video(s) of ${product.title}.`;
 }
+
+const priceOrNull = (p: string | null) => (p && parseFloat(p) > 0 ? p : null);
 
 export async function chat(opts: {
   storeId: string;
@@ -389,6 +402,7 @@ export async function chat(opts: {
 
   const cards: Card[] = [];
   const steps: string[] = [];
+  const shown = new Set<string>(); // products whose photos were asked for this turn
   const ar = opts.language === "ar" || /[\u0600-\u06FF]/.test(opts.message);
   const ensureConvo = async () =>
     (convo ??= await db.conversation.create({
@@ -407,7 +421,7 @@ export async function chat(opts: {
         return searchProducts(store.id, q, cards);
       }
       case "show_product_media":
-        return showMedia(store.id, String(args.productId ?? ""), cards);
+        return showMedia(store.id, String(args.productId ?? ""), cards, shown);
       case "search_store_info": {
         const hits = await searchKnowledge(store.id, keywords(String(args.query ?? "")), 3);
         steps.push(ar ? "راجعت سياسات المتجر" : "Checked the store's policies");
@@ -415,8 +429,8 @@ export async function chat(opts: {
       }
       case "remember_shopper": {
         if (!memoryKey) return "Memory is not available in this chat.";
-        const r = await remember(store.id, memoryKey, args.facts);
-        if (r.startsWith("Remembered")) steps.push(ar ? "حفظت ما يناسبك للمرة القادمة" : "Saved your needs for next time");
+        const r = await remember(store.id, memoryKey, args.facts, args.forget);
+        if (r.includes("Remembered") || r.includes("Forgot")) steps.push(ar ? "حفظت ما يناسبك للمرة القادمة" : "Saved your needs for next time");
         return r;
       }
       case "prepare_preorder": {
@@ -445,6 +459,11 @@ export async function chat(opts: {
   const model =
     env.chatProvider === "gemini" ? env.geminiModel : env.chatProvider === "openai" ? await chatModel() : env.claudeModel;
 
+  // When the shopper asked to see a piece, show only that piece (no other products' photos next to it).
+  if (shown.size) {
+    const keep = cards.filter((c) => c.type !== "product" || shown.has(c.id));
+    cards.splice(0, cards.length, ...keep.filter((c, i) => c.type !== "product" || keep.findIndex((x) => x.type === "product" && x.id === c.id) === i));
+  }
   if (steps.length) cards.unshift({ type: "steps", items: steps.slice(0, 6) });
   // Saved only after a reply (unless a tool needed it earlier), so failed calls leave no empty conversations.
   const c = await ensureConvo();

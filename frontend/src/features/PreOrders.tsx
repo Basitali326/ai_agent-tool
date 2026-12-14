@@ -93,6 +93,7 @@ export default function PreOrders() {
               )}
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                 {p.size && <><dt className="text-slate-500">Size</dt><dd>{p.size}</dd></>}
+                <dt className="text-slate-500">Price</dt><dd>{p.price}</dd>
                 <dt className="text-slate-500">Customer</dt><dd>{p.customerName}</dd>
                 <dt className="text-slate-500">Mobile</dt>
                 <dd><a className="underline" href={`https://wa.me/${p.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">{p.phone}</a></dd>

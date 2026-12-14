@@ -68,7 +68,7 @@ function Bubble({ role, color, children }: { role: string; color: string; childr
 
 export function PreOrderBox({ p }: { p: PreOrderCard }) {
   const rows: [string, string | string[]][] = [
-    ["For", p.forWhom], ["Needs", p.needs], ["Made for them", p.changes], ["Size", p.size],
+    ["For", p.forWhom], ["Needs", p.needs], ["Made for them", p.changes], ["Size", p.size], ["Price", p.price],
     ["Deliver to", [p.customerName, p.phone, p.area].filter(Boolean).join(" · ")],
   ];
   return (

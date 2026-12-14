@@ -29,7 +29,7 @@ export type ChatCard =
   | PreOrderCard;
 export type PreOrderCard = {
   type: "preorder"; id: string; number: string; status: "DRAFT" | "CONFIRMED" | "DONE" | "CANCELLED"; productTitle: string;
-  forWhom: string; needs: string[]; changes: string[]; size: string; customerName: string; phone: string; area: string;
+  forWhom: string; needs: string[]; changes: string[]; size: string; price: string; measurements: string; customerName: string; phone: string; area: string;
 };
 export type PreOrder = PreOrderCard & { conversationId: string; notes: string; createdAt: string; confirmedAt: string | null };
 export type ChatMsg = {

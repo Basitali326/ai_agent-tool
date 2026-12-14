@@ -78,6 +78,7 @@
       readAloud: "Read replies aloud", biggerText: "Bigger text", preorder: "Pre-order", draft: "Check and confirm",
       confirmed: "Confirmed", forWhom: "For", needs: "Needs", changes: "Made for them", size: "Size", deliver: "Deliver to",
       confirm: "Confirm pre-order", change: "Change something", changeMsg: "I'd like to change something in the summary.",
+      onRequest: "Price on request", price: "Price", measure: "Measurements",
     },
     ar: {
       open: "افتح المحادثة", close: "أغلق المحادثة", send: "إرسال", message: "رسالة", switchLang: "English",
@@ -94,6 +95,7 @@
       readAloud: "قراءة الردود بصوت عالٍ", biggerText: "نص أكبر", preorder: "طلب مسبق", draft: "راجع وأكّد",
       confirmed: "تم التأكيد", forWhom: "لـ", needs: "الاحتياجات", changes: "مصمم خصيصاً", size: "المقاس", deliver: "التوصيل إلى",
       confirm: "تأكيد الطلب المسبق", change: "تعديل شيء", changeMsg: "أريد تعديل شيء في الملخص.",
+      onRequest: "السعر عند الطلب", price: "السعر", measure: "المقاسات",
     },
   };
   var EMOJI = [["love", "❤️"], ["like", "👍"], ["meh", "😐"], ["dislike", "👎"]];
@@ -577,9 +579,9 @@
     ui.pName.textContent = p.title;
     ui.pMeta.textContent = "";
     var opts = Object.keys(p.options || {}).map(function (k) { return p.options[k]; });
-    if (opts.length) ui.pMeta.appendChild(document.createTextNode(opts.join(" · ") + (p.price && /[1-9]/.test(String(p.price)) ? "  ·  " : "")));
+    if (opts.length) ui.pMeta.appendChild(document.createTextNode(opts.join(" · ") + "  ·  "));
     var priced = p.price && /[1-9]/.test(String(p.price));
-    if (priced) ui.pMeta.appendChild(el("b", { text: p.price }));
+    ui.pMeta.appendChild(el("b", { text: priced ? p.price : t("onRequest") }));
     if (p.available === false) ui.pMeta.appendChild(document.createTextNode("  ·  " + t("soldOut")));
   }
 
@@ -656,7 +658,7 @@
       if (k.imageUrl) th.appendChild(el("img", { src: k.imageUrl, alt: "", loading: "lazy" }));
       var base = (window.Shopify && Shopify.routes && Shopify.routes.root) || "/";
       return el("a", { class: "card", href: base + "products/" + encodeURIComponent(k.handle) }, [
-        th, el("div", { class: "cp" }, [k.title, k.price && parseFloat(k.price) > 0 ? el("small", { text: k.price }) : null]),
+        th, el("div", { class: "cp" }, [k.title, el("small", { text: k.price && parseFloat(k.price) > 0 ? k.price : t("onRequest") })]),
       ]);
     }));
   }
@@ -673,6 +675,7 @@
         : document.createTextNode(String(value))]));
     }
     add("forWhom", c.forWhom); add("needs", c.needs); add("changes", c.changes); add("size", c.size);
+    add("price", c.price); add("measure", c.measurements);
     add("deliver", [c.customerName, c.phone, c.area].filter(Boolean).join(" · "));
     var box = el("div", { class: "po" + (ok ? " ok" : ""), dir: "auto" }, [
       el("div", { class: "k", text: ok ? t("confirmed") + " · " + c.number : t("preorder") + " · " + t("draft") }),
