@@ -403,7 +403,7 @@
       ".pd .m{font-size:13px;opacity:.8}",
       ".pd .m b{font-weight:600;color:var(--a)}",
       ".pd .i{min-width:0;flex:1}",
-      ".log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}",
+      ".log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}",
       ".msg,.row,.chips,.fb,.sec{flex-shrink:0}",
       ".msg{max-width:86%;padding:10px 14px;border-radius:var(--r);white-space:pre-wrap;word-wrap:break-word}",
       ".msg a{color:inherit;text-decoration:underline}",
@@ -577,8 +577,9 @@
     ui.pName.textContent = p.title;
     ui.pMeta.textContent = "";
     var opts = Object.keys(p.options || {}).map(function (k) { return p.options[k]; });
-    if (opts.length) ui.pMeta.appendChild(document.createTextNode(opts.join(" · ") + (p.price ? "  ·  " : "")));
-    if (p.price) ui.pMeta.appendChild(el("b", { text: p.price }));
+    if (opts.length) ui.pMeta.appendChild(document.createTextNode(opts.join(" · ") + (p.price && /[1-9]/.test(String(p.price)) ? "  ·  " : "")));
+    var priced = p.price && /[1-9]/.test(String(p.price));
+    if (priced) ui.pMeta.appendChild(el("b", { text: p.price }));
     if (p.available === false) ui.pMeta.appendChild(document.createTextNode("  ·  " + t("soldOut")));
   }
 
@@ -655,7 +656,7 @@
       if (k.imageUrl) th.appendChild(el("img", { src: k.imageUrl, alt: "", loading: "lazy" }));
       var base = (window.Shopify && Shopify.routes && Shopify.routes.root) || "/";
       return el("a", { class: "card", href: base + "products/" + encodeURIComponent(k.handle) }, [
-        th, el("div", { class: "cp" }, [k.title, k.price ? el("small", { text: k.price }) : null]),
+        th, el("div", { class: "cp" }, [k.title, k.price && parseFloat(k.price) > 0 ? el("small", { text: k.price }) : null]),
       ]);
     }));
   }
@@ -776,7 +777,7 @@
     return node;
   }
 
-  function scrollDown() { ui.log.scrollTop = ui.log.scrollHeight; }
+  function scrollDown() { ui.log.scrollTo({ top: ui.log.scrollHeight, behavior: "instant" }); }
 
   // ---------- viewer ----------
   function openViewer(m) {

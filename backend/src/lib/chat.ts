@@ -262,7 +262,7 @@ function describe(p: NonNullable<ProductRow>) {
   return [
     `id: ${p.id}`,
     `title: ${p.title}`,
-    p.price && `price from: ${p.price}`,
+    p.price && parseFloat(p.price) > 0 ? `price from: ${p.price}` : "price: not set yet (made to order; the team confirms the price)",
     p.productType && `type: ${p.productType}`,
     p.tags && `tags: ${p.tags}`,
     p.description && `description: ${p.description}`,
@@ -310,7 +310,7 @@ async function searchProducts(storeId: string, query: string, cards: Card[]) {
   const top = rows.sort((a, b) => score(b) - score(a)).slice(0, 4);
   if (!top.length) return "No matching products.";
   for (const p of top)
-    cards.push({ type: "product", id: p.id, title: p.title, handle: p.handle, price: p.price, imageUrl: p.imageUrl });
+    cards.push({ type: "product", id: p.id, title: p.title, handle: p.handle, price: p.price && parseFloat(p.price) > 0 ? p.price : null, imageUrl: p.imageUrl });
   return top.map(describe).join("\n---\n");
 }
 
@@ -389,7 +389,7 @@ export async function chat(opts: {
 
   const cards: Card[] = [];
   const steps: string[] = [];
-  const ar = opts.language === "ar";
+  const ar = opts.language === "ar" || /[\u0600-\u06FF]/.test(opts.message);
   const ensureConvo = async () =>
     (convo ??= await db.conversation.create({
       data: { storeId: store.id, source: opts.source, visitorId: opts.visitorId, productId: opts.productId ?? null },
