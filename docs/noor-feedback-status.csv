@@ -1,0 +1,26 @@
+#,Area,Feedback (simple),Fix,Status,Where
+1,Name,Bot uses two names (assistant and Noor),Always "Noor"; old "styling assistant" greeting removed,Done - waiting for deploy,noor.ts / widget.js
+2,Questions,Too many questions before showing clothes,Shows pieces sooner; fewer questions first,Done - waiting for deploy,noor.ts
+3,Memory,"""With help"" then ""dress myself"" - old need kept",New answer replaces the old one; story change drops old needs,Done - waiting for deploy,noor.ts / chat.ts
+4,Unclear answer,"""Yes"" is not an answer to sitting/standing, left/right",Asks again plainly, one question at a time,Done - waiting for deploy,noor.ts
+5,Price,Price shows 0.0 AED,"Shows ""Price on request"" on cards and the ""You're viewing"" bar",Done - waiting for deploy,widget.js
+6,Choosing,Bot pushed Pearl Vine before user chose,Asks which piece they prefer first; then explains that one,Done - waiting for deploy,noor.ts
+7,Photos,Wrong / broken photos,"Only the asked piece's photos, else ""I can only show the main product photo""; broken card images fall back to the live store photo",Done - waiting for deploy,chat.ts / widget.js
+8,Guessing,Bot said wheelchair without being told,Never assumes disability or equipment,Done - waiting for deploy,noor.ts
+9,Tailor fit,Height alone is not enough,Summary says the team takes full measurements on WhatsApp,Done - waiting for deploy,noor.ts
+10,Phone,Accepted 562682966 with no check,UAE mobile check; saved as +971 5X XXX XXXX; asks again if wrong,Done - waiting for deploy,noor.ts
+11,Order,Order confirmed with no price,"Price line (or ""Price on request"") shown on the summary before Confirm",Done - waiting for deploy,noor.ts / widget.js
+12,Missed question,"Vague reply to ""why didn't you ask again?""","Says ""You're right, I should have asked that again."" and asks it",Done - waiting for deploy,noor.ts
+13,Negative: first msg,"First message only ""yes"" - bot guessed seated",Asks what they need and who it is for,Done - waiting for deploy,noor.ts
+14,Negative: old data,Used height 165 cm not given in this chat,No remembered height in an order without confirming,Done - waiting for deploy,noor.ts
+15,Negative: bad data,"Height ""maybe"" and area ""nowhere"" ignored",Rejects junk height / size / area and asks again,Done - waiting for deploy,noor.ts
+16,Negative: phone 123/abc,Bot asks for valid number,No change needed,Pass,-
+17,Negative: off-topic,Bitcoin / rude message handled politely,No change needed,Pass,-
+18,Negative: crash,"Messy message -> ""Sorry, something went wrong""",Retries once then a kind reply; errors logged in AI logs,Done - waiting for deploy,chat.ts
+19,Negative: memory after error,Asked for phone again after the error,Shopper's message is saved so known details stay,Done - waiting for deploy,chat.ts
+20,Sold out,Sold out + AED 0.00 + pre-order not explained,"Explains: Sold out = made to order, price comes on WhatsApp",Done - waiting for deploy,noor.ts
+21,Quality: 3 outfits,Did not list 3 outfits clearly,Gives exactly the number asked, each with why,Done - waiting for deploy,noor.ts
+22,Quality: tunic,Neckline part not answered,Answers every part of the question; checks product name,Done - waiting for deploy,noor.ts
+23,Quality: fabric,Only one fabric named,"Compares 2-3 fabrics incl. rubbing, breathability, pilling",Done - waiting for deploy,noor.ts
+24,Home page,"""Ask AI"" not on home page",Widget code shows on every page unless "Product pages only" is on in the dashboard design settings (or the theme only places the button in sections). Needs a check on the live store,Need your answer,Dashboard design / theme
+25,Deploy,All of the above must go live,Production deploy of backend to Vercel (ai-portal-api),Waiting for approval on this machine,-
