@@ -652,10 +652,26 @@
     }));
   }
 
+  /** A stored image URL can go stale: fall back to the store's own current product photo, else hide it. */
+  function fixImg(img, handle) {
+    img.onerror = function () {
+      img.onerror = function () { img.remove(); };
+      var base = (window.Shopify && Shopify.routes && Shopify.routes.root) || "/";
+      fetch(base + "products/" + encodeURIComponent(handle) + ".js", { headers: { Accept: "application/json" } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          var src = j && (j.featured_image || (j.images && j.images[0]));
+          if (src) img.src = src.indexOf("//") === 0 ? "https:" + src : src; else img.remove();
+        })
+        .catch(function () { img.remove(); });
+    };
+    return img;
+  }
+
   function productRow(cards) {
     return el("div", { class: "row" }, cards.map(function (k) {
       var th = el("div", { class: "th" });
-      if (k.imageUrl) th.appendChild(el("img", { src: k.imageUrl, alt: "", loading: "lazy" }));
+      th.appendChild(fixImg(el("img", { src: k.imageUrl || "data:,", alt: "", loading: "lazy" }), k.handle));
       var base = (window.Shopify && Shopify.routes && Shopify.routes.root) || "/";
       return el("a", { class: "card", href: base + "products/" + encodeURIComponent(k.handle) }, [
         th, el("div", { class: "cp" }, [k.title, el("small", { text: k.price && parseFloat(k.price) > 0 ? k.price : t("onRequest") })]),

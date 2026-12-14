@@ -455,9 +455,35 @@ export async function chat(opts: {
   };
   const past: History = history.reverse().map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
   const runner = { claude: runClaude, gemini: runGemini, openai: runOpenAI }[env.chatProvider] ?? runClaude;
-  const reply = await runner(system, past, opts.message, runTool);
   const model =
     env.chatProvider === "gemini" ? env.geminiModel : env.chatProvider === "openai" ? await chatModel() : env.claudeModel;
+  // Never break on a messy message: retry once, then answer kindly. The shopper's message is still saved,
+  // so details they gave (phone, sizes) stay in the chat history for the next turn.
+  const started = Date.now();
+  let reply: string;
+  let failure: string | null = null;
+  try {
+    reply = await runner(system, past, opts.message, runTool);
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 400) throw e; // setup problem (missing key): show it to the admin
+    failure = e instanceof Error ? e.message : String(e);
+    try {
+      reply = await runner(system, past.slice(-6), opts.message, runTool);
+    } catch (e2) {
+      failure += ` | retry: ${e2 instanceof Error ? e2.message : String(e2)}`;
+      reply = ar
+        ? "عذراً، لم أفهم ذلك تماماً. هل يمكنك إعادة صياغته بجملة قصيرة؟ ما زلت أتذكر ما أخبرتني به."
+        : "Sorry, I didn't quite catch that. Could you say it again in a short sentence? I still have what you told me so far.";
+    }
+  }
+  db.aiLog
+    .create({
+      data: {
+        storeId: store.id, source: `chat:${opts.source}`, provider: env.chatProvider, model,
+        ok: !failure, ms: Date.now() - started, error: failure?.slice(0, 500) ?? null, prompt: opts.message.slice(0, 300),
+      },
+    })
+    .catch(() => {});
 
   // When the shopper asked to see a piece, show only that piece (no other products' photos next to it).
   if (shown.size) {
