@@ -75,6 +75,9 @@
       tagVideo: "How to wear video", tagImages: "Images", see: "See more",
       replyVideo: "Here's how to wear {p}. Tap to play.", replyImages: "Here are images of {p}. Tap to enlarge.",
       thisProduct: "this piece",
+      readAloud: "Read replies aloud", biggerText: "Bigger text", preorder: "Pre-order", draft: "Check and confirm",
+      confirmed: "Confirmed", forWhom: "For", needs: "Needs", changes: "Made for them", size: "Size", deliver: "Deliver to",
+      confirm: "Confirm pre-order", change: "Change something", changeMsg: "I'd like to change something in the summary.",
     },
     ar: {
       open: "افتح المحادثة", close: "أغلق المحادثة", send: "إرسال", message: "رسالة", switchLang: "English",
@@ -88,6 +91,9 @@
       tagVideo: "فيديو طريقة الارتداء", tagImages: "الصور", see: "شاهد المزيد",
       replyVideo: "إليك طريقة ارتداء {p}. اضغط للتشغيل.", replyImages: "إليك صور {p}. اضغط للتكبير.",
       thisProduct: "هذه القطعة",
+      readAloud: "قراءة الردود بصوت عالٍ", biggerText: "نص أكبر", preorder: "طلب مسبق", draft: "راجع وأكّد",
+      confirmed: "تم التأكيد", forWhom: "لـ", needs: "الاحتياجات", changes: "مصمم خصيصاً", size: "المقاس", deliver: "التوصيل إلى",
+      confirm: "تأكيد الطلب المسبق", change: "تعديل شيء", changeMsg: "أريد تعديل شيء في الملخص.",
     },
   };
   var EMOJI = [["love", "❤️"], ["like", "👍"], ["meh", "😐"], ["dislike", "👎"]];
@@ -100,6 +106,7 @@
   var override = null;     // set by AIChat.setProduct
   var shopJson = {};       // handle -> Shopify product JSON
   var busy = false, isOpen = false, pendingOpen = null, lastFocus = null;
+  var speakOn = lsGet("speak") === "1", bigText = lsGet("big") === "1";
 
   function t(k) { return (T[lang] || T.en)[k]; }
   function d(k) { // design copy with Arabic override
@@ -268,6 +275,20 @@
     up: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v9H4v-9zM7 11l4-8c1.7 0 2.5 1 2.2 2.7L12.6 9H19a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7"/></svg>',
     down: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 13V4h3v9zM17 13l-4 8c-1.7 0-2.5-1-2.2-2.7l.6-3.3H5a2 2 0 0 1-2-2.3l1.2-7A2 2 0 0 1 6.2 4H17"/></svg>',
   };
+  ICON.speaker = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
+  ICON.text = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18l5-12 5 12M4.7 14h6.6M16 18l3-7.5 3 7.5M17 15.5h4"/></svg>';
+  ICON.check = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  // Noor's orb: a dotted sphere.
+  ICON.orb = (function () {
+    var dots = "";
+    for (var i = 0; i < 90; i++) {
+      var y = 1 - (i / 89) * 2, r = Math.sqrt(1 - y * y), th = i * 2.39996;
+      var x = Math.cos(th) * r, z = Math.sin(th) * r;
+      if (z < -0.15) continue;
+      dots += '<circle cx="' + (12 + x * 8.6).toFixed(2) + '" cy="' + (12 + y * 8.6).toFixed(2) + '" r="' + (0.35 + z * 0.35).toFixed(2) + '" opacity="' + (0.45 + z * 0.55).toFixed(2) + '"/>';
+    }
+    return '<svg viewBox="0 0 24 24" width="30" height="30" fill="#fff" aria-hidden="true">' + dots + "</svg>";
+  })();
   function icon(name) { var s = el("span", { class: "ic" }); s.innerHTML = ICON[name]; return s; }
 
   /** Safe rich text: links for URLs, **bold**, line breaks. Never uses innerHTML for content. */
@@ -341,6 +362,28 @@
       ".fab:hover{transform:translateY(-2px)}",
       ".fab.icon{width:56px;height:56px;padding:0;justify-content:center}",
       ".fab[hidden]{display:none}",
+      ".fab.orb{width:62px;height:62px;padding:0;justify-content:center;background:radial-gradient(circle at 35% 30%,#3a3340,#121014 70%);color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 10px 28px rgba(0,0,0,.28),0 0 28px 6px rgba(181,64,106,.28),0 0 46px 10px rgba(120,150,255,.14)}",
+      ".fab.orb .ic{animation:spin 18s linear infinite}",
+      "@keyframes spin{to{transform:rotate(360deg)}}",
+      ".hb{border:0;background:transparent;color:inherit;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;opacity:.7}",
+      ".hb:hover{background:rgba(255,255,255,.15);opacity:1}",
+      ".hb[aria-pressed=true]{opacity:1;background:rgba(255,255,255,.22)}",
+      ".w.big{font-size:18px}.w.big input{font-size:18px}.w.big .chip{font-size:16px}",
+      ".steps{display:flex;flex-direction:column;gap:2px;font-size:12.5px;opacity:.7;align-self:flex-start;margin-bottom:-4px}",
+      ".steps div{display:flex;gap:6px;align-items:center}",
+      ".steps .ic{color:#2e7d4f}",
+      ".po{align-self:stretch;flex-shrink:0;border:1px solid rgba(0,0,0,.1);border-radius:var(--r);background:var(--sf);padding:14px 16px;font-size:14px}",
+      ".po h3{margin:0 0 2px;font-size:16px;font-family:inherit}",
+      ".po .k{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--a);font-weight:600}",
+      ".po.ok .k{color:#2e7d4f}",
+      ".po dl{margin:10px 0 0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px}",
+      ".po dt{opacity:.6}.po dd{margin:0}",
+      ".po ul{margin:0;padding-inline-start:18px}",
+      ".po .bt{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}",
+      ".po .bt button{flex:1;min-height:44px;border-radius:999px;padding:0 14px;font-size:14px}",
+      ".po .yes{border:0;background:var(--a);color:var(--on)}",
+      ".po .no{border:1px solid var(--a);background:transparent;color:var(--a)}",
+      ".po button:disabled{opacity:.5;cursor:default}",
       ".box{position:absolute;" + side + ":0;bottom:68px;width:" + design.width + "px;max-width:calc(100vw - 40px);height:min(640px,calc(100vh - 110px));background:var(--bg);border-radius:var(--r);box-shadow:0 18px 50px rgba(0,0,0,.22);display:none;flex-direction:column;overflow:hidden;border:1px solid rgba(0,0,0,.06)}",
       ".w.nofab .box{bottom:0}",
       ".box.open{display:flex;animation:pop .22s ease-out}",
@@ -432,8 +475,8 @@
     root = host.attachShadow({ mode: "open" });
     var style = el("style", { text: css() });
 
-    ui.fab = el("button", { class: "fab" + (design.launcher === "icon" ? " icon" : ""), type: "button", "aria-expanded": "false", onclick: toggle });
-    ui.fab.appendChild(icon("chat"));
+    ui.fab = el("button", { class: "fab" + (design.launcher === "icon" ? " icon" : design.launcher === "orb" ? " orb" : ""), type: "button", "aria-expanded": "false", onclick: toggle });
+    ui.fab.appendChild(icon(design.launcher === "orb" ? "orb" : "chat"));
     ui.fabLabel = el("span");
     ui.fab.appendChild(ui.fabLabel);
     if (design.launcher === "hidden") ui.fab.hidden = true;
@@ -442,7 +485,10 @@
     ui.sub = el("p");
     ui.lang = el("button", { class: "lang", type: "button", onclick: switchLang });
     ui.x = el("button", { class: "x", type: "button", onclick: close }, [icon("close")]);
-    var hd = el("div", { class: "hd" }, [el("div", { class: "t" }, [ui.title, ui.sub]), design.arabic ? ui.lang : null, ui.x]);
+    ui.speak = el("button", { class: "hb", type: "button", "aria-pressed": String(speakOn), onclick: toggleSpeak }, [icon("speaker")]);
+    ui.speak.hidden = !window.speechSynthesis;
+    ui.big = el("button", { class: "hb", type: "button", "aria-pressed": String(bigText), onclick: toggleBig }, [icon("text")]);
+    var hd = el("div", { class: "hd" }, [el("div", { class: "t" }, [ui.title, ui.sub]), ui.speak, ui.big, design.arabic ? ui.lang : null, ui.x]);
 
     ui.pImg = el("img", { alt: "" });
     ui.pKicker = el("div", { class: "k" });
@@ -479,7 +525,7 @@
     ]);
 
     ui.box = el("div", { class: "box", role: "dialog", "aria-labelledby": "aic-t" }, [hd, ui.pd, ui.log, ui.tags, ui.form, ui.vw]);
-    ui.w = el("div", { class: "w" + (design.launcher === "hidden" ? " nofab" : "") }, [ui.box, ui.fab]);
+    ui.w = el("div", { class: "w" + (design.launcher === "hidden" ? " nofab" : "") + (bigText ? " big" : "") }, [ui.box, ui.fab]);
     ui.box.addEventListener("keydown", onKey);
     root.appendChild(style);
     root.appendChild(ui.w);
@@ -504,6 +550,10 @@
     ui.send.setAttribute("aria-label", t("send"));
     ui.mic.setAttribute("aria-label", t(rec ? "stopVoice" : "voice"));
     ui.vBack.setAttribute("aria-label", t("back"));
+    ui.speak.setAttribute("aria-label", t("readAloud"));
+    ui.speak.title = t("readAloud");
+    ui.big.setAttribute("aria-label", t("biggerText"));
+    ui.big.title = t("biggerText");
     renderIntro();
     renderTags();
     renderProduct();
@@ -610,6 +660,83 @@
     }));
   }
 
+  /** Pre-order summary. A draft gets Confirm / Change buttons (only when it was just shown, not from history). */
+  function preorderCard(c, live) {
+    var ok = c.status !== "DRAFT";
+    var rows = [];
+    function add(label, value) {
+      if (!value || (Array.isArray(value) && !value.length)) return;
+      rows.push(el("dt", { text: t(label) }));
+      rows.push(el("dd", null, [Array.isArray(value)
+        ? el("ul", null, value.map(function (v) { return el("li", { text: String(v) }); }))
+        : document.createTextNode(String(value))]));
+    }
+    add("forWhom", c.forWhom); add("needs", c.needs); add("changes", c.changes); add("size", c.size);
+    add("deliver", [c.customerName, c.phone, c.area].filter(Boolean).join(" · "));
+    var box = el("div", { class: "po" + (ok ? " ok" : ""), dir: "auto" }, [
+      el("div", { class: "k", text: ok ? t("confirmed") + " · " + c.number : t("preorder") + " · " + t("draft") }),
+      el("h3", { text: c.productTitle || "" }),
+      el("dl", null, rows),
+    ]);
+    if (!ok && live) {
+      var yes = el("button", { class: "yes", type: "button", text: t("confirm") });
+      var no = el("button", { class: "no", type: "button", text: t("change") });
+      var bt = el("div", { class: "bt" }, [yes, no]);
+      yes.onclick = function () { confirmOrder(c, bt); };
+      no.onclick = function () { bt.remove(); ask(t("changeMsg")); };
+      box.appendChild(bt);
+    }
+    return box;
+  }
+
+  function confirmOrder(c, bt) {
+    if (busy) return;
+    busy = true;
+    bt.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+    var key = threadKey;
+    addMessage({ role: "user", text: t("confirm") }, key);
+    post("/preorder/confirm", { id: c.id, visitorId: visitor, language: lang })
+      .then(function (j) {
+        bt.remove();
+        addMessage({ role: "assistant", text: j.reply, cards: j.cards, id: j.messageId }, key, j.conversationId, true);
+      })
+      .catch(function () {
+        bt.querySelectorAll("button").forEach(function (b) { b.disabled = false; });
+        ui.thread.appendChild(el("div", { class: "msg a", role: "alert", text: t("error") }));
+        scrollDown();
+      })
+      .then(function () { busy = false; });
+  }
+
+  // ---------- read aloud / bigger text ----------
+  function speak(text) {
+    if (!speakOn || !window.speechSynthesis || !text) return;
+    try {
+      speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(String(text).replace(/\*\*/g, "").replace(/https?:\/\/\S+/g, ""));
+      var ar = /[\u0600-\u06FF]/.test(text);
+      u.lang = ar ? "ar-AE" : "en-GB";
+      var v = speechSynthesis.getVoices().filter(function (x) { return x.lang && x.lang.slice(0, 2) === (ar ? "ar" : "en"); })[0];
+      if (v) u.voice = v;
+      u.rate = 0.98;
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  function toggleSpeak() {
+    speakOn = !speakOn;
+    lsSet("speak", speakOn ? "1" : "0");
+    ui.speak.setAttribute("aria-pressed", String(speakOn));
+    if (!speakOn && window.speechSynthesis) speechSynthesis.cancel();
+  }
+
+  function toggleBig() {
+    bigText = !bigText;
+    lsSet("big", bigText ? "1" : "0");
+    ui.big.setAttribute("aria-pressed", String(bigText));
+    ui.w.classList.toggle("big", bigText);
+  }
+
   function feedbackRow(messageId) {
     var row = el("div", { class: "fb" });
     [["like", "up", "helpful"], ["dislike", "down", "notHelpful"]].forEach(function (x) {
@@ -623,11 +750,19 @@
   }
 
   /** Renders a message; with a key, also saves it to that product's conversation. */
-  function addMessage(m, key, id) {
+  function addMessage(m, key, id, live) {
+    var all = m.role === "assistant" ? m.cards || [] : [];
+    all.filter(function (c) { return c.type === "steps"; }).forEach(function (c) {
+      ui.thread.appendChild(el("div", { class: "steps", dir: "auto" }, (c.items || []).map(function (s) {
+        return el("div", null, [icon("check"), String(s)]);
+      })));
+    });
     var node = el("div", { class: "msg " + (m.role === "user" ? "u" : "a"), dir: "auto" }, [richText(m.text)]);
     ui.thread.appendChild(node);
     if (m.role === "assistant") {
-      var cards = m.cards || [];
+      var cards = all;
+      cards.filter(function (c) { return c.type === "preorder"; }).forEach(function (c) { ui.thread.appendChild(preorderCard(c, live)); });
+      if (live) speak(m.text);
       var prods = cards.filter(function (c) { return c.type === "product"; });
       var media = cards.filter(function (c) { return c.type === "media"; }).map(function (c) {
         return { id: (c.url.match(/media\/([^/?#]+)/) || [])[1], kind: c.kind, url: c.url, title: c.title || c.productTitle };
@@ -693,6 +828,7 @@
   function close() {
     if (!isOpen) return;
     if (rec) stopVoice(false);
+    if (window.speechSynthesis) speechSynthesis.cancel();
     if (ui.vw.classList.contains("open")) closeViewer();
     isOpen = false;
     ui.box.classList.remove("open");
@@ -749,7 +885,7 @@
       .then(function (j) {
         typing.remove();
         var m = { role: "assistant", text: j.reply, cards: j.cards, id: j.messageId };
-        if (key === threadKey) addMessage(m, key, j.conversationId);
+        if (key === threadKey) addMessage(m, key, j.conversationId, true);
         else pushLog(key, m, j.conversationId);
       })
       .catch(function () {

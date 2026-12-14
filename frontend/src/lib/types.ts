@@ -24,14 +24,21 @@ export type FeedbackRow = {
 };
 export type ChatCard =
   | { type: "product"; id: string; title: string; handle: string; price: string | null; imageUrl: string | null }
-  | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string };
+  | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string }
+  | { type: "steps"; items: string[] }
+  | PreOrderCard;
+export type PreOrderCard = {
+  type: "preorder"; id: string; number: string; status: "DRAFT" | "CONFIRMED" | "DONE" | "CANCELLED"; productTitle: string;
+  forWhom: string; needs: string[]; changes: string[]; size: string; customerName: string; phone: string; area: string;
+};
+export type PreOrder = PreOrderCard & { conversationId: string; notes: string; createdAt: string; confirmedAt: string | null };
 export type ChatMsg = {
   id?: string; role: "user" | "assistant"; content: string; cards?: ChatCard[]; rating?: number | null; createdAt?: string;
   reactions?: Reactions;
 };
 export type Design = {
   background: string; surface: string; text: string; font: "theme" | "serif" | "sans"; radius: number; width: number;
-  position: "right" | "left"; launcher: "icon" | "label" | "hidden"; launcherLabel: string; productPagesOnly: boolean;
+  position: "right" | "left"; launcher: "icon" | "label" | "orb" | "hidden"; launcherLabel: string; productPagesOnly: boolean;
   subtitle: string; placeholder: string; arabic: boolean; nameAr: string; greetingAr: string; subtitleAr: string; placeholderAr: string;
   showQuestions: boolean; showMedia: boolean; mediaHeading: string; mediaHeadingAr: string; showFeedback: boolean;
 };

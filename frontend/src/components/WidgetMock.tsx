@@ -81,8 +81,12 @@ export default function WidgetMock({
       {d.launcher !== "hidden" && (
         <div className={`mt-3 flex ${d.position === "left" ? "justify-start" : "justify-end"}`}>
           <span
-            className={`inline-flex items-center gap-2 rounded-full text-xs uppercase tracking-widest shadow-lg ${d.launcher === "icon" ? "size-12 justify-center" : "px-4 py-3"}`}
-            style={{ background: color, color: on }}
+            className={`inline-flex items-center gap-2 rounded-full text-xs uppercase tracking-widest shadow-lg ${d.launcher === "icon" || d.launcher === "orb" ? "size-12 justify-center" : "px-4 py-3"}`}
+            style={
+              d.launcher === "orb"
+                ? { background: "radial-gradient(circle at 35% 30%,#3a3340,#121014 70%)", color: "#fff", boxShadow: "0 0 22px 4px rgba(181,64,106,.35)" }
+                : { background: color, color: on }
+            }
           >
             ✦{d.launcher === "label" && <span>{d.launcherLabel}</span>}
           </span>

@@ -16,7 +16,7 @@ type Item = { label: string; icon: keyof typeof ICONS; href?: string; children?:
 
 const NAV: Item[] = [
   { label: "Dashboard", icon: "home", href: "/dashboard" },
-  { label: "Chatbot", icon: "chat", children: [["/chatbot", "Settings"], ["/conversations", "Conversations"], ["/knowledge", "Knowledge"], ["/feedback", "Feedback"]] },
+  { label: "Chatbot", icon: "chat", children: [["/chatbot", "Settings"], ["/conversations", "Conversations"], ["/preorders", "Pre-orders"], ["/knowledge", "Knowledge"], ["/feedback", "Feedback"]] },
   { label: "Catalog", icon: "box", children: [["/products", "Products"], ["/stores", "Stores"]] },
   { label: "Content", icon: "spark", children: [["/images", "Images"], ["/videos", "Videos"], ["/approvals", "Approvals"]] },
   { label: "AI", icon: "ai", children: [["/training", "Training"], ["/ai-logs", "AI logs"]] },

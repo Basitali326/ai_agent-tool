@@ -11,6 +11,7 @@ import { chat } from "../lib/chat.js";
 import { readDesign } from "../lib/design.js";
 import { env } from "../lib/env.js";
 import { audioExt, transcribe } from "../lib/groq.js";
+import { confirmPreorder, NOOR_NAME, NOOR_NAME_AR, orderNumber, preorderCard } from "../lib/noor.js";
 
 export const publicApi = Router();
 
@@ -69,10 +70,16 @@ publicApi.options("/chat/:key/config", withBot);
 publicApi.options("/chat/:key/product/:handle", withBot);
 publicApi.options("/chat/:key/feedback", withBot);
 publicApi.options("/chat/:key/transcribe", withBot);
+publicApi.options("/chat/:key/preorder/confirm", withBot);
 
 publicApi.get("/chat/:key/config", withBot, (_req, res) => {
   const bot: Bot = res.locals.bot;
-  res.json({ name: bot.name, greeting: bot.greeting, color: bot.color, design: readDesign(bot.design), voice: !!env.groqKey });
+  const design = readDesign(bot.design);
+  if (bot.name === NOOR_NAME) {
+    design.nameAr ||= NOOR_NAME_AR;
+    design.greetingAr ||= "أهلاً، أنا نور، مصممتك الخاصة. لمن نختار اليوم؟";
+  }
+  res.json({ name: bot.name, greeting: bot.greeting, color: bot.color, design, voice: !!env.groqKey });
 });
 
 /** What the chat shows for the product page the shopper is on: pre-questions and approved media. */
@@ -175,6 +182,27 @@ publicApi.post("/chat/:key", limiter, withBot, ah(async (req, res) => {
     language: b.language,
   });
   res.json({ conversationId: r.conversationId, messageId: r.messageId, reply: r.reply, cards: r.cards });
+}));
+
+/** The Confirm button on a pre-order summary card. Only the shopper (same browser) who got the summary can confirm it. */
+publicApi.post("/chat/:key/preorder/confirm", limiter, withBot, ah(async (req, res) => {
+  const bot: Bot = res.locals.bot;
+  const b = z
+    .object({ id: z.string().min(1).max(40), visitorId: z.string().min(4).max(64), language: z.enum(["en", "ar"]).optional() })
+    .parse(req.body);
+  const p = await confirmPreorder({ id: b.id, storeId: bot.storeId, visitorId: b.visitorId });
+  if (!p) throw new HttpError(404, "Pre-order not found");
+  const n = orderNumber(p.number);
+  const ar = b.language === "ar";
+  const reply = ar
+    ? `تم تأكيد طلبك المسبق ${n}. سيتواصل معك فريقنا عبر واتساب على ${p.phone} لتأكيد المقاسات والسعر. شكراً لك، ونتمنى أن تحبه!`
+    : `Your pre-order ${n} is confirmed. Our team will message you on WhatsApp at ${p.phone} to confirm measurements and price. Thank you, I hope you love it!`;
+  const cards = [preorderCard(p)];
+  await db.chatMessage.create({ data: { conversationId: p.conversationId, role: "user", content: ar ? "تأكيد" : "Confirm" } });
+  const saved = await db.chatMessage.create({
+    data: { conversationId: p.conversationId, role: "assistant", content: reply, cards: JSON.stringify(cards) },
+  });
+  res.json({ conversationId: p.conversationId, messageId: saved.id, reply, cards });
 }));
 
 // Voice input: the widget posts the recorded clip as the raw body (Content-Type audio/*) and gets the transcript,

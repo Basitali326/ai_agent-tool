@@ -18,6 +18,7 @@ import { feedback } from "./routes/feedback.js";
 import { uploads } from "./routes/uploads.js";
 import { knowledge } from "./routes/knowledge.js";
 import { aiLogs } from "./routes/ailogs.js";
+import { preorders } from "./routes/preorders.js";
 import { cron } from "./routes/cron.js";
 import { adminLimiter, aiLimiter } from "./lib/limits.js";
 
@@ -62,6 +63,7 @@ app.use("/api/feedback", feedback);
 app.use("/api/uploads", uploads);
 app.use("/api/knowledge", knowledge);
 app.use("/api/ai-logs", aiLogs);
+app.use("/api/preorders", preorders);
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
 app.use(errorHandler);
 

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
-import type { ChatCard, ChatMsg } from "@/lib/types";
+import type { ChatCard, ChatMsg, PreOrderCard } from "@/lib/types";
 
 /** Looks like the storefront widget; used for the live preview and conversation transcripts. */
 export default function ChatWindow({
@@ -34,8 +34,16 @@ export default function ChatWindow({
         {greeting && <Bubble role="assistant" color={color}>{greeting}</Bubble>}
         {messages.map((m, i) => (
           <div key={m.id ?? i}>
+            {m.cards?.map((c, j) =>
+              c.type === "steps" ? (
+                <ul key={j} className="mb-1 space-y-0.5 text-xs text-slate-500">
+                  {c.items.map((s) => <li key={s}><span className="text-emerald-600">✓</span> {s}</li>)}
+                </ul>
+              ) : null,
+            )}
             <Bubble role={m.role} color={color}>{m.content}</Bubble>
-            {!!m.cards?.length && <Cards cards={m.cards} shopDomain={shopDomain} />}
+            {m.cards?.map((c, j) => (c.type === "preorder" ? <PreOrderBox key={j} p={c} /> : null))}
+            {!!m.cards?.some((c) => c.type === "product" || c.type === "media") && <Cards cards={m.cards} shopDomain={shopDomain} />}
             {renderActions && m.role === "assistant" && renderActions(m)}
           </div>
         ))}
@@ -58,11 +66,34 @@ function Bubble({ role, color, children }: { role: string; color: string; childr
   );
 }
 
+export function PreOrderBox({ p }: { p: PreOrderCard }) {
+  const rows: [string, string | string[]][] = [
+    ["For", p.forWhom], ["Needs", p.needs], ["Made for them", p.changes], ["Size", p.size],
+    ["Deliver to", [p.customerName, p.phone, p.area].filter(Boolean).join(" · ")],
+  ];
+  return (
+    <div className="my-2 rounded-xl border border-slate-200 bg-white p-3 text-sm">
+      <p className={`text-[11px] font-semibold uppercase tracking-wider ${p.status === "DRAFT" ? "text-brand" : "text-emerald-700"}`}>
+        {p.status === "DRAFT" ? "Pre-order · waiting for confirm" : `${p.status.toLowerCase()} · ${p.number}`}
+      </p>
+      <p className="font-semibold">{p.productTitle}</p>
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        {rows.filter(([, v]) => v.length).map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-slate-500">{k}</dt>
+            <dd>{Array.isArray(v) ? <ul className="list-disc pl-4">{v.map((x) => <li key={x}>{x}</li>)}</ul> : v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 function Cards({ cards, shopDomain }: { cards: ChatCard[]; shopDomain?: string }) {
   return (
     <div className="my-1 flex gap-2 overflow-x-auto pb-1">
       {cards.map((c, i) =>
-        c.type === "product" ? (
+        c.type === "steps" || c.type === "preorder" ? null : c.type === "product" ? (
           <a
             key={i}
             href={shopDomain ? `https://${shopDomain}/products/${c.handle}` : undefined}

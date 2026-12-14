@@ -47,6 +47,8 @@ model Store {
   questions   ProductQuestion[]
   feedback    Feedback[]
   knowledge   KnowledgeDoc[]
+  memories    ShopperMemory[]
+  preOrders   PreOrder[]
 }
 
 model Product {
@@ -155,8 +157,8 @@ model Chatbot {
   storeId      String   @id
   publicKey    String   @unique
   enabled      Boolean  @default(false)
-  name         String   @default("Store assistant")
-  greeting     String   @default("Hi! Ask me about sizing, fabric or any product.")
+  name         String   @default("Noor")
+  greeting     String   @default("Hi, I'm Noor, your stylist. Who are we dressing today?")
   color        String   @default("#0f172a")
   instructions String   @default("") // extra rules for this store's bot
   origins      String   @default("") // extra allowed origins (custom domains), comma separated
@@ -247,4 +249,44 @@ model AiLog {
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+}
+
+// What Noor remembers about a shopper across chats (needs, sizes, who they shop for). One row per store + visitor.
+model ShopperMemory {
+  id        String   @id @default(cuid())
+  storeId   String
+  visitorId String
+  facts     String   @default("[]") // JSON array of short facts, newest last
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, visitorId])
+}
+
+// A made-to-order request Noor prepares in the chat. status: DRAFT (summary shown) | CONFIRMED | DONE | CANCELLED
+model PreOrder {
+  id             String    @id @default(cuid())
+  number         Int       @unique @default(autoincrement()) // shown as Q-<1000 + number>
+  storeId        String
+  conversationId String
+  visitorId      String?
+  productId      String?
+  productTitle   String
+  forWhom        String    @default("")
+  needs          String    @default("[]") // JSON array of the shopper's needs
+  changes        String    @default("[]") // JSON array of the adaptations to make
+  size           String    @default("")
+  customerName   String
+  phone          String
+  area           String
+  notes          String    @default("")
+  status         String    @default("DRAFT")
+  confirmedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  store          Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, status, createdAt])
+  @@index([conversationId])
 }

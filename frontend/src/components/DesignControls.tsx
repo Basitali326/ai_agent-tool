@@ -75,6 +75,7 @@ export default function DesignControls({ d, set }: { d: Design; set: Set }) {
             <select id="d-l" className="input" value={d.launcher} onChange={(e) => set("launcher", e.target.value as Design["launcher"])}>
               <option value="label">Icon and label</option>
               <option value="icon">Icon only</option>
+              <option value="orb">Noor orb</option>
               <option value="hidden">Hidden (use an on-page button)</option>
             </select>
           </div>

@@ -13,8 +13,8 @@ export const designSchema = z.object({
   radius: z.number().int().min(0).max(24).default(14),
   width: z.number().int().min(320).max(480).default(380),
   position: z.enum(["right", "left"]).default("right"),
-  /** Floating launcher: icon only, icon + label, or hidden (open only from an on-page button). */
-  launcher: z.enum(["icon", "label", "hidden"]).default("label"),
+  /** Floating launcher: icon only, icon + label, Noor's glowing orb, or hidden (open only from an on-page button). */
+  launcher: z.enum(["icon", "label", "orb", "hidden"]).default("label"),
   launcherLabel: z.string().trim().max(30).default("Ask AI"),
   /** Only show the widget on product pages. */
   productPagesOnly: z.boolean().default(false),
