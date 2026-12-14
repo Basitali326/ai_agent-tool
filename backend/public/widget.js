@@ -366,6 +366,10 @@
       ".fab[hidden]{display:none}",
       ".fab.orb{width:62px;height:62px;padding:0;justify-content:center;background:radial-gradient(circle at 35% 30%,#3a3340,#121014 70%);color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 10px 28px rgba(0,0,0,.28),0 0 28px 6px rgba(181,64,106,.28),0 0 46px 10px rgba(120,150,255,.14)}",
       ".fab.orb .ic{animation:spin 18s linear infinite}",
+      ".lg{flex:none;width:36px;height:36px;border-radius:50%;background:#fff;display:grid;place-items:center;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.06)}",
+      ".lg img{width:78%;height:78%;object-fit:contain;display:block}",
+      ".lg.fl{width:44px;height:44px}",
+      ".fab.orb .lg.fl{width:46px;height:46px}",
       "@keyframes spin{to{transform:rotate(360deg)}}",
       ".hb{border:0;background:transparent;color:inherit;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;opacity:.7}",
       ".hb:hover{background:rgba(255,255,255,.15);opacity:1}",
@@ -478,7 +482,11 @@
     var style = el("style", { text: css() });
 
     ui.fab = el("button", { class: "fab" + (design.launcher === "icon" ? " icon" : design.launcher === "orb" ? " orb" : ""), type: "button", "aria-expanded": "false", onclick: toggle });
-    ui.fab.appendChild(icon(design.launcher === "orb" ? "orb" : "chat"));
+    var logo = /^https:\/\//.test(design.logoUrl || "") ? design.logoUrl : "";
+    var round = design.launcher === "icon" || design.launcher === "orb";
+    ui.fab.appendChild(logo && round
+      ? el("span", { class: "lg fl" }, [el("img", { src: logo, alt: "" })])
+      : icon(design.launcher === "orb" ? "orb" : "chat"));
     ui.fabLabel = el("span");
     ui.fab.appendChild(ui.fabLabel);
     if (design.launcher === "hidden") ui.fab.hidden = true;
@@ -490,7 +498,7 @@
     ui.speak = el("button", { class: "hb", type: "button", "aria-pressed": String(speakOn), onclick: toggleSpeak }, [icon("speaker")]);
     ui.speak.hidden = !window.speechSynthesis;
     ui.big = el("button", { class: "hb", type: "button", "aria-pressed": String(bigText), onclick: toggleBig }, [icon("text")]);
-    var hd = el("div", { class: "hd" }, [el("div", { class: "t" }, [ui.title, ui.sub]), ui.speak, ui.big, design.arabic ? ui.lang : null, ui.x]);
+    var hd = el("div", { class: "hd" }, [logo ? el("span", { class: "lg" }, [el("img", { src: logo, alt: "" })]) : null, el("div", { class: "t" }, [ui.title, ui.sub]), ui.speak, ui.big, design.arabic ? ui.lang : null, ui.x]);
 
     ui.pImg = el("img", { alt: "" });
     ui.pKicker = el("div", { class: "k" });

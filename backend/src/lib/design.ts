@@ -16,6 +16,8 @@ export const designSchema = z.object({
   /** Floating launcher: icon only, icon + label, Noor's glowing orb, or hidden (open only from an on-page button). */
   launcher: z.enum(["icon", "label", "orb", "hidden"]).default("label"),
   launcherLabel: z.string().trim().max(30).default("Ask AI"),
+  /** Brand logo (square image URL) shown in the chat header and on the round launcher. Empty = no logo. */
+  logoUrl: z.union([z.literal(""), z.string().trim().url().max(500).regex(/^https:\/\//)]).default(""),
   /** Only show the widget on product pages. */
   productPagesOnly: z.boolean().default(false),
   subtitle: z.string().trim().max(60).default("Replies in seconds"),

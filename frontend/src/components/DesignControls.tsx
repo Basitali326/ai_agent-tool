@@ -88,6 +88,7 @@ export default function DesignControls({ d, set }: { d: Design; set: Set }) {
             </select>
           </div>
         </div>
+        <Text id="d-logo" label="Logo image URL (square, https)" value={d.logoUrl ?? ""} max={500} onChange={(v) => set("logoUrl", v)} />
         <Toggle label="Only on product pages" hint="Hide the chat on the home page, collections and cart." checked={d.productPagesOnly} onChange={(v) => set("productPagesOnly", v)} />
       </fieldset>
 

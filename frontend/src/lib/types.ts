@@ -38,7 +38,7 @@ export type ChatMsg = {
 };
 export type Design = {
   background: string; surface: string; text: string; font: "theme" | "serif" | "sans"; radius: number; width: number;
-  position: "right" | "left"; launcher: "icon" | "label" | "orb" | "hidden"; launcherLabel: string; productPagesOnly: boolean;
+  position: "right" | "left"; launcher: "icon" | "label" | "orb" | "hidden"; launcherLabel: string; logoUrl?: string; productPagesOnly: boolean;
   subtitle: string; placeholder: string; arabic: boolean; nameAr: string; greetingAr: string; subtitleAr: string; placeholderAr: string;
   showQuestions: boolean; showMedia: boolean; mediaHeading: string; mediaHeadingAr: string; showFeedback: boolean;
 };
