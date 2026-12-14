@@ -320,7 +320,7 @@ async function searchProducts(storeId: string, query: string, cards: Card[]) {
 }
 
 async function showMedia(storeId: string, productId: string, cards: Card[], shown: Set<string>) {
-  const product = await db.product.findFirst({ where: { id: productId, storeId }, select: { id: true, title: true, handle: true, price: true, imageUrl: true } });
+  const product = await db.product.findFirst({ where: { id: productId, storeId, status: "ACTIVE" }, select: { id: true, title: true, handle: true, price: true, imageUrl: true } });
   if (!product) return "Unknown product id. Use the id of the piece you are talking about.";
   shown.add(product.id);
   const assets = await db.asset.findMany({

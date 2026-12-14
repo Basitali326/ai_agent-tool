@@ -80,11 +80,13 @@ export async function syncProducts(storeId: string) {
   const c = await storeCreds(storeId);
   let after: string | null = null;
   let count = 0;
+  const seen: string[] = [];
   do {
     type Page = {
       products: {
         nodes: {
           id: string; title: string; handle: string; description: string; productType: string; tags: string[]; status: string;
+          onlineStoreUrl: string | null;
           priceRangeV2: { minVariantPrice: { amount: string; currencyCode: string } };
           featuredMedia: { preview: { image: { url: string } | null } | null } | null;
         }[];
@@ -94,7 +96,7 @@ export async function syncProducts(storeId: string) {
     const d: Page = await gql<Page>(
       c,
       `query($after: String) { products(first: 100, after: $after) {
-        nodes { id title handle description(truncateAt: 1500) productType tags status
+        nodes { id title handle description(truncateAt: 1500) productType tags status onlineStoreUrl
           priceRangeV2 { minVariantPrice { amount currencyCode } }
           featuredMedia { preview { image { url } } } }
         pageInfo { hasNextPage endCursor } } }`,
@@ -104,14 +106,19 @@ export async function syncProducts(storeId: string) {
       const m = p.priceRangeV2.minVariantPrice;
       const data = {
         storeId, title: p.title, handle: p.handle, imageUrl: p.featuredMedia?.preview?.image?.url ?? null,
-        description: p.description, productType: p.productType, tags: p.tags.join(", "), status: p.status,
+        description: p.description, productType: p.productType, tags: p.tags.join(", "),
+        // Active but not on the online store = no product page, so the chat must not link to it.
+        status: p.status === "ACTIVE" && !p.onlineStoreUrl ? "UNPUBLISHED" : p.status,
         price: `${m.amount} ${m.currencyCode}`,
       };
       await db.product.upsert({ where: { id: p.id }, create: { id: p.id, ...data }, update: data });
+      seen.push(p.id);
       count++;
     }
     after = d.products.pageInfo.hasNextPage ? d.products.pageInfo.endCursor : null;
   } while (after);
+  // Products deleted in Shopify: keep the row (its media and questions stay) but never show it in the chat.
+  await db.product.updateMany({ where: { storeId, id: { notIn: seen }, status: { not: "DELETED" } }, data: { status: "DELETED" } });
   await db.store.update({ where: { id: storeId }, data: { lastSyncAt: new Date() } });
   return count;
 }
