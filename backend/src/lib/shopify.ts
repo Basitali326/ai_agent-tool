@@ -117,8 +117,9 @@ export async function syncProducts(storeId: string) {
     }
     after = d.products.pageInfo.hasNextPage ? d.products.pageInfo.endCursor : null;
   } while (after);
-  // Products deleted in Shopify: keep the row (its media and questions stay) but never show it in the chat.
-  await db.product.updateMany({ where: { storeId, id: { notIn: seen }, status: { not: "DELETED" } }, data: { status: "DELETED" } });
+  // Products deleted in Shopify are removed from the portal too (their media and questions cascade).
+  const removed = await db.product.deleteMany({ where: { storeId, id: { notIn: seen } } });
+  if (removed.count) console.log(`sync ${storeId}: removed ${removed.count} products deleted in Shopify`);
   await db.store.update({ where: { id: storeId }, data: { lastSyncAt: new Date() } });
   return count;
 }
