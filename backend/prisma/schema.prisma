@@ -264,7 +264,7 @@ model ShopperMemory {
   @@unique([storeId, visitorId])
 }
 
-// A made-to-order request Noor prepares in the chat. status: DRAFT (summary shown) | CONFIRMED | DONE | CANCELLED
+// A made-to-order request Noor prepares in the chat. status: DRAFT (summary shown) | REQUESTED (price request, no price yet) | CONFIRMED | DONE | CANCELLED
 model PreOrder {
   id             String    @id @default(cuid())
   number         Int       @unique @default(autoincrement()) // shown as Q-<1000 + number>

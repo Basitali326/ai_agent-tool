@@ -9,9 +9,10 @@ import Pagination from "@/components/Pagination";
 type Status = PreOrder["status"];
 type Result = Paged<PreOrder> & { counts: Partial<Record<Status, number>> };
 
-const TABS: [Status | "", string][] = [["CONFIRMED", "To make"], ["DRAFT", "Waiting for confirm"], ["DONE", "Done"], ["CANCELLED", "Cancelled"], ["", "All"]];
+const TABS: [Status | "", string][] = [["CONFIRMED", "To make"], ["REQUESTED", "Price requests"], ["DRAFT", "Waiting for confirm"], ["DONE", "Done"], ["CANCELLED", "Cancelled"], ["", "All"]];
 const TONE: Record<Status, string> = {
   DRAFT: "bg-amber-100 text-amber-800",
+  REQUESTED: "bg-sky-100 text-sky-800",
   CONFIRMED: "bg-rose-100 text-rose-800",
   DONE: "bg-emerald-100 text-emerald-800",
   CANCELLED: "bg-slate-200 text-slate-700",
@@ -102,8 +103,11 @@ export default function PreOrders() {
               </dl>
               <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
                 <Link className="btn-ghost" href={`/conversations?open=${p.conversationId}`}>Open chat</Link>
+                {p.status === "REQUESTED" && (
+                  <button className="btn-primary" onClick={() => setTo(p.id, "CONFIRMED")}>Price agreed: to make</button>
+                )}
                 {p.status === "CONFIRMED" && <button className="btn-primary" onClick={() => setTo(p.id, "DONE")}>Mark done</button>}
-                {(p.status === "CONFIRMED" || p.status === "DRAFT") && (
+                {(p.status === "CONFIRMED" || p.status === "DRAFT" || p.status === "REQUESTED") && (
                   <button className="btn-ghost" onClick={() => setTo(p.id, "CANCELLED")}>Cancel</button>
                 )}
                 {p.status === "CANCELLED" && <button className="btn-ghost" onClick={() => setTo(p.id, "CONFIRMED")}>Restore</button>}

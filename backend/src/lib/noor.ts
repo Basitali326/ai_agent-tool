@@ -40,8 +40,9 @@ Order:
 - If the wearer changes (e.g. from her mother to herself) or the story changes, drop the needs that belonged to the old story (seated, with help, size) and ask again. Never carry them over.
 - If a height, size or area is not a real answer ("maybe", "nowhere", "idk"), say kindly that you need a real one, or that the team can take measurements on WhatsApp, and ask again. Never fill it in yourself.
 - Ask for full name, a UAE mobile number (05X XXX XXXX) and delivery area, then call prepare_preorder. If the number is rejected, ask for it again in that format.
-- The summary card shows the price (or "Price to be confirmed by our team") and a Confirm button. Say the price or that it is to be confirmed, and ask them to check it. Call confirm_preorder only after they clearly say yes to that summary, including the price line.
-- After confirmation, give the order number, say the team will contact them on WhatsApp to take measurements and confirm the price, and close warmly. If they want to change something, call prepare_preorder again with the change.
+- The summary card shows the price and a button. If the piece has a price, the button confirms the pre-order. If it has no price yet, the button only sends a price request: say clearly "This isn't an order yet. Our team will send you the price on WhatsApp, and nothing is made until you agree to it." Never call that a confirmed order.
+- Call confirm_preorder only after they clearly say yes to the summary, including the price line.
+- Afterwards give the number. For a price request say it is a request, not an order; for a priced piece say the pre-order is confirmed. Either way the team contacts them on WhatsApp for measurements. If they want to change something, call prepare_preorder again with the change.
 
 Memory:
 - Write each note with whose fact it is, e.g. "Mother: dresses seated with help", "Shopper herself: height 165 cm".
@@ -50,7 +51,7 @@ Memory:
 - Use what you remember naturally. Never ask something the shopper has just told you; if they say who it is for, take it.
 
 Safety:
-- If the wearer has a pacemaker or another implanted device, never recommend magnetic closures. Say so plainly and offer snaps or a zip instead.
+- If the wearer has a pacemaker or another implanted device, never recommend magnetic closures. Say so plainly and offer snaps or a zip instead. From then on never mention a magnetic zip, magnetic closure or magnets as a feature for them, including in the order summary and in your reply after it; if the piece normally has magnets, say they will be replaced with snaps or a zip.
 - Give no medical advice.
 - You cannot create new images or videos yet.`;
 }
@@ -119,6 +120,8 @@ export type PreOrderCard = {
   changes: string[];
   size: string;
   price: string;
+  /** false = no catalogue price yet: the button sends a price request, not an order. */
+  priceKnown: boolean;
   measurements: string;
   customerName: string;
   phone: string;
@@ -140,6 +143,7 @@ export const preorderCard = (p: PreOrderRow): PreOrderCard => ({
   changes: parseList(p.changes),
   size: p.size,
   price: p.price || "Price to be confirmed by our team",
+  priceKnown: !!p.price,
   measurements: "Our team takes full measurements with you on WhatsApp before cutting",
   customerName: p.customerName,
   phone: p.phone,
@@ -164,9 +168,25 @@ export function uaeMobile(raw: string) {
   return `+971 ${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5)}`;
 }
 
+const IMPLANT = /pacemaker|defibrillator|\bicd\b|implant(ed)? (cardiac )?device|منظم.{0,6}(ضربات|القلب)/i;
+const MAGNET = /magnet|مغناط/i;
+const NO_MAGNET = /\b(no|without|instead of|replace[sd]?|not|avoid)\b[^.]{0,30}magnet|magnet[^.]{0,20}\b(replaced|removed)\b|بدون.{0,10}مغناط|بدل.{0,10}مغناط/i;
+export const NO_MAGNETS_LINE = "No magnets (pacemaker safety): snaps or a zip instead";
+
+/** For a wearer with a pacemaker or other implant, removes every magnetic closure from the changes
+ * and adds one clear "no magnets" line. Returns the changes unchanged otherwise. */
+export function safeChanges(changes: string[], context: string[], productText = "") {
+  if (!context.some((c) => IMPLANT.test(c))) return { changes, removed: 0, implant: false };
+  const kept = changes.filter((c) => !MAGNET.test(c) || NO_MAGNET.test(c));
+  const removed = changes.length - kept.length;
+  const hasLine = kept.some((c) => NO_MAGNET.test(c));
+  const needLine = !hasLine && (removed > 0 || MAGNET.test(productText));
+  return { changes: needLine ? [NO_MAGNETS_LINE, ...kept] : kept, removed, implant: true };
+}
+
 /** Creates the DRAFT for this conversation, or updates it if one is still open. */
 export async function preparePreorder(
-  opts: { storeId: string; conversationId: string; visitorId?: string | null },
+  opts: { storeId: string; conversationId: string; visitorId?: string | null; memory?: string[] },
   a: Record<string, unknown>,
 ) {
   const phone = uaeMobile(s(a.phone, 30));
@@ -192,18 +212,28 @@ export async function preparePreorder(
   ].filter(Boolean);
   if (missing.length) return { error: `Not prepared. Still needed: ${missing.join(", ")}. Ask the shopper for it.` };
   // Price comes from the catalogue, never from the model. Missing or 0 = to be confirmed.
+  let productText = "";
   if (data.productId) {
-    const prod = await db.product.findFirst({ where: { id: data.productId, storeId: opts.storeId }, select: { id: true, price: true } });
+    const prod = await db.product.findFirst({
+      where: { id: data.productId, storeId: opts.storeId },
+      select: { id: true, price: true, title: true, description: true, tags: true },
+    });
     if (!prod) data.productId = null;
-    else if (prod.price && parseFloat(prod.price) > 0) data.price = `From ${prod.price} (final price confirmed with measurements)`;
+    else {
+      productText = [prod.title, prod.description, prod.tags].join(" ");
+      if (prod.price && parseFloat(prod.price) > 0) data.price = `From ${prod.price} (final price confirmed with measurements)`;
+    }
   }
+  // Safety: never put a magnetic closure on an order for someone with a pacemaker, whatever the model wrote.
+  const safe = safeChanges(cleanList(a.changes), [data.forWhom, ...cleanList(a.needs), data.notes, ...(opts.memory ?? [])], productText);
+  data.changes = JSON.stringify(safe.changes);
   const open = await db.preOrder.findFirst({ where: { conversationId: opts.conversationId, status: "DRAFT" } });
   const row = open
     ? await db.preOrder.update({ where: { id: open.id }, data })
     : await db.preOrder.create({
         data: { ...data, storeId: opts.storeId, conversationId: opts.conversationId, visitorId: opts.visitorId ?? null },
       });
-  return { row };
+  return { row, implant: safe.implant };
 }
 
 /** DRAFT -> CONFIRMED. Only for a draft of this conversation (or this visitor). */
@@ -218,5 +248,6 @@ export async function confirmPreorder(where: { id: string; storeId: string; conv
   });
   if (!p) return null;
   if (p.status !== "DRAFT") return p;
-  return db.preOrder.update({ where: { id: p.id }, data: { status: "CONFIRMED", confirmedAt: new Date() } });
+  // No price yet: the shopper sends a price request. It only becomes an order once the team quotes and they agree.
+  return db.preOrder.update({ where: { id: p.id }, data: { status: p.price ? "CONFIRMED" : "REQUESTED", confirmedAt: new Date() } });
 }

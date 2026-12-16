@@ -194,11 +194,16 @@ publicApi.post("/chat/:key/preorder/confirm", limiter, withBot, ah(async (req, r
   if (!p) throw new HttpError(404, "Pre-order not found");
   const n = orderNumber(p.number);
   const ar = b.language === "ar";
-  const reply = ar
-    ? `تم تأكيد طلبك المسبق ${n}. سيتواصل معك فريقنا عبر واتساب على ${p.phone} لتأكيد المقاسات والسعر. شكراً لك، ونتمنى أن تحبه!`
-    : `Your pre-order ${n} is confirmed. Our team will message you on WhatsApp at ${p.phone} to confirm measurements and price. Thank you, I hope you love it!`;
+  const requested = p.status === "REQUESTED";
+  const reply = requested
+    ? ar
+      ? `تم إرسال طلب السعر ${n}. هذا ليس طلب شراء بعد: سيرسل لك فريقنا السعر عبر واتساب على ${p.phone} ويأخذ المقاسات، ولن نبدأ التفصيل قبل موافقتك على السعر.`
+      : `Your price request ${n} is sent. This isn't an order yet: our team will send you the price on WhatsApp at ${p.phone} and take your measurements. Nothing is made until you agree to the price.`
+    : ar
+      ? `تم تأكيد طلبك المسبق ${n}. سيتواصل معك فريقنا عبر واتساب على ${p.phone} لتأكيد المقاسات. شكراً لك، ونتمنى أن تحبه!`
+      : `Your pre-order ${n} is confirmed. Our team will message you on WhatsApp at ${p.phone} to take measurements. Thank you, I hope you love it!`;
   const cards = [preorderCard(p)];
-  await db.chatMessage.create({ data: { conversationId: p.conversationId, role: "user", content: ar ? "تأكيد" : "Confirm" } });
+  await db.chatMessage.create({ data: { conversationId: p.conversationId, role: "user", content: requested ? (ar ? "إرسال طلب السعر" : "Send price request") : ar ? "تأكيد" : "Confirm" } });
   const saved = await db.chatMessage.create({
     data: { conversationId: p.conversationId, role: "assistant", content: reply, cards: JSON.stringify(cards) },
   });

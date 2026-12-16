@@ -38,6 +38,15 @@
     var th = loadThreads()[key];
     return th && Date.now() - (th.t || 0) < THREAD_TTL ? th : { id: undefined, log: [] };
   }
+  // A product chat starts fresh on a new visit once its pre-order was sent, or after 30 minutes away.
+  // Noor's memory of the shopper stays; only the conversation on screen is new.
+  var FRESH_AFTER = 30 * 6e4;
+  function isFinished(th) { return !!th.done || (th.log && th.log.length && Date.now() - (th.t || 0) > FRESH_AFTER); }
+  function dropThread(key) {
+    var all = loadThreads();
+    delete all[key];
+    lsSet(THREADS, JSON.stringify(all));
+  }
   function saveThread(key, th) {
     var all = loadThreads();
     th.t = Date.now();
@@ -55,6 +64,7 @@
     var th = getThread(key);
     if (id) th.id = id;
     th.log = (th.log || []).concat([m]).slice(-30);
+    if ((m.cards || []).some(function (c) { return c.type === "preorder" && c.status !== "DRAFT"; })) th.done = true;
     saveThread(key, th);
     if (key === threadKey && id) convo = id;
   }
@@ -79,6 +89,7 @@
       confirmed: "Confirmed", forWhom: "For", needs: "Needs", changes: "Made for them", size: "Size", deliver: "Deliver to",
       confirm: "Confirm pre-order", change: "Change something", changeMsg: "I'd like to change something in the summary.",
       onRequest: "Price on request", price: "Price", measure: "Measurements",
+      sendRequest: "Send price request", requested: "Price request sent", notOrder: "Not an order yet: our team sends the price on WhatsApp first",
     },
     ar: {
       open: "افتح المحادثة", close: "أغلق المحادثة", send: "إرسال", message: "رسالة", switchLang: "English",
@@ -96,6 +107,7 @@
       confirmed: "تم التأكيد", forWhom: "لـ", needs: "الاحتياجات", changes: "مصمم خصيصاً", size: "المقاس", deliver: "التوصيل إلى",
       confirm: "تأكيد الطلب المسبق", change: "تعديل شيء", changeMsg: "أريد تعديل شيء في الملخص.",
       onRequest: "السعر عند الطلب", price: "السعر", measure: "المقاسات",
+      sendRequest: "إرسال طلب السعر", requested: "تم إرسال طلب السعر", notOrder: "ليس طلب شراء بعد: يرسل فريقنا السعر عبر واتساب أولاً",
     },
   };
   var EMOJI = [["love", "❤️"], ["like", "👍"], ["meh", "😐"], ["dislike", "👎"]];
@@ -210,6 +222,7 @@
     if (ui.vw.classList.contains("open")) closeViewer();
     threadKey = key;
     var th = getThread(key);
+    if (isFinished(th)) { dropThread(key); th = { id: undefined, log: [] }; }
     convo = th.id;
     ui.thread.textContent = "";
     (th.log || []).forEach(function (m) { addMessage(m); });
@@ -690,6 +703,7 @@
   /** Pre-order summary. A draft gets Confirm / Change buttons (only when it was just shown, not from history). */
   function preorderCard(c, live) {
     var ok = c.status !== "DRAFT";
+    var req = c.status === "REQUESTED" || (c.status === "DRAFT" && c.priceKnown === false);
     var rows = [];
     function add(label, value) {
       if (!value || (Array.isArray(value) && !value.length)) return;
@@ -699,15 +713,15 @@
         : document.createTextNode(String(value))]));
     }
     add("forWhom", c.forWhom); add("needs", c.needs); add("changes", c.changes); add("size", c.size);
-    add("price", c.price); add("measure", c.measurements);
+    add("price", req ? [c.price, t("notOrder")] : c.price); add("measure", c.measurements);
     add("deliver", [c.customerName, c.phone, c.area].filter(Boolean).join(" · "));
     var box = el("div", { class: "po" + (ok ? " ok" : ""), dir: "auto" }, [
-      el("div", { class: "k", text: ok ? t("confirmed") + " · " + c.number : t("preorder") + " · " + t("draft") }),
+      el("div", { class: "k", text: ok ? t(c.status === "REQUESTED" ? "requested" : "confirmed") + " · " + c.number : t("preorder") + " · " + t("draft") }),
       el("h3", { text: c.productTitle || "" }),
       el("dl", null, rows),
     ]);
     if (!ok && live) {
-      var yes = el("button", { class: "yes", type: "button", text: t("confirm") });
+      var yes = el("button", { class: "yes", type: "button", text: t(req ? "sendRequest" : "confirm") });
       var no = el("button", { class: "no", type: "button", text: t("change") });
       var bt = el("div", { class: "bt" }, [yes, no]);
       yes.onclick = function () { confirmOrder(c, bt); };
@@ -722,7 +736,7 @@
     busy = true;
     bt.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
     var key = threadKey;
-    addMessage({ role: "user", text: t("confirm") }, key);
+    addMessage({ role: "user", text: t(c.priceKnown === false ? "sendRequest" : "confirm") }, key);
     post("/preorder/confirm", { id: c.id, visitorId: visitor, language: lang })
       .then(function (j) {
         bt.remove();

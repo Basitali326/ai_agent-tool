@@ -8,7 +8,8 @@ import { preorderCard } from "../lib/noor.js";
 
 export const preorders = Router();
 
-const STATUS = ["DRAFT", "CONFIRMED", "DONE", "CANCELLED"] as const;
+// REQUESTED = shopper sent a price request (no catalogue price); the team quotes on WhatsApp, then marks it CONFIRMED.
+const STATUS = ["DRAFT", "REQUESTED", "CONFIRMED", "DONE", "CANCELLED"] as const;
 
 preorders.get("/", ah(async (req, res) => {
   const q = z
