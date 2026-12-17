@@ -8,6 +8,7 @@ import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
 import { saveFile } from "../lib/files.js";
+import { addAssetToLibrary } from "../lib/library.js";
 
 export const uploads = Router();
 
@@ -67,11 +68,16 @@ uploads.post("/blob", ah(async (req, res) => {
 
 /** Records a file the browser already uploaded to Vercel Blob. */
 uploads.post("/register", ah(async (req, res) => {
-  const b = meta.and(z.object({ url: z.string().url(), fileName: z.string().max(200).default("") })).parse(req.body);
+  const b = meta
+    .and(z.object({ url: z.string().url(), fileName: z.string().max(200).default(""), mimeType: z.string().max(120).optional(), size: z.number().int().min(0).optional() }))
+    .parse(req.body);
   const host = new URL(b.url).hostname;
   if (!host.endsWith(".public.blob.vercel-storage.com")) throw new HttpError(400, "Unexpected upload URL");
   await checkProduct(b.storeId, b.productId);
-  res.status(201).json(await createAsset(b, b.url, b.fileName));
+  const asset = await createAsset(b, b.url, b.fileName);
+  const mimeType = b.mimeType || (b.kind === "VIDEO" ? "video/mp4" : "image/jpeg");
+  await addAssetToLibrary(asset, { mimeType, size: b.size ?? 0, name: b.title || b.fileName });
+  res.status(201).json(asset);
 }));
 
 /** Local dev fallback: raw file body, metadata in the query string. */
@@ -88,6 +94,8 @@ uploads.post(
     await checkProduct(m.storeId, m.productId);
     const asset = await createAsset(m, "", String(req.get("x-file-name") ?? ""));
     const filePath = await saveFile(m.kind === "VIDEO" ? "videos" : "images", `${asset.id}.${EXT[type]}`, data, type);
-    res.status(201).json(await db.asset.update({ where: { id: asset.id }, data: { filePath } }));
+    const saved = await db.asset.update({ where: { id: asset.id }, data: { filePath } });
+    await addAssetToLibrary(saved, { mimeType: type, size: data.length, name: m.title || String(req.get("x-file-name") ? decodeURIComponent(String(req.get("x-file-name"))) : "") });
+    res.status(201).json(saved);
   }),
 );

@@ -9,6 +9,7 @@ const ICONS = {
   chat: "M4 5h16v11H9l-5 4z",
   box: "M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10",
   spark: "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6",
+  folder: "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5zM8 16l2.5-3 2 2.2L14 13.5l2.5 2.5",
   ai: "M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3M6 6h12v12H6zM10 10h4v4h-4z",
 } as const;
 
@@ -17,6 +18,7 @@ type Item = { label: string; icon: keyof typeof ICONS; href?: string; children?:
 const NAV: Item[] = [
   { label: "Dashboard", icon: "home", href: "/dashboard" },
   { label: "Chatbot", icon: "chat", children: [["/chatbot", "Settings"], ["/conversations", "Conversations"], ["/preorders", "Pre-orders"], ["/knowledge", "Knowledge"], ["/feedback", "Feedback"]] },
+  { label: "Library", icon: "folder", href: "/library" },
   { label: "Catalog", icon: "box", children: [["/products", "Products"], ["/stores", "Stores"]] },
   { label: "Content", icon: "spark", children: [["/images", "Images"], ["/videos", "Videos"], ["/approvals", "Approvals"]] },
   { label: "AI", icon: "ai", children: [["/training", "Training"], ["/ai-logs", "AI logs"]] },

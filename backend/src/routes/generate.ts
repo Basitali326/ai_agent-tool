@@ -7,6 +7,7 @@ import { env } from "../lib/env.js";
 import { ah, HttpError } from "../lib/http.js";
 import { openai } from "../lib/openai.js";
 import { saveFile } from "../lib/files.js";
+import { addAssetToLibrary } from "../lib/library.js";
 
 export const generate = Router();
 
@@ -45,8 +46,11 @@ generate.post("/image", ah(async (req, res) => {
   const asset = await db.asset.create({
     data: { kind: "IMAGE", storeId: b.storeId, productId: b.productId, prompt: b.prompt, model: env.imageModel, status: "PENDING" },
   });
-  const filePath = await saveFile("images", `${asset.id}.png`, Buffer.from(b64, "base64"), "image/png");
-  res.status(201).json(await db.asset.update({ where: { id: asset.id }, data: { filePath } }));
+  const png = Buffer.from(b64, "base64");
+  const filePath = await saveFile("images", `${asset.id}.png`, png, "image/png");
+  const saved = await db.asset.update({ where: { id: asset.id }, data: { filePath } });
+  await addAssetToLibrary(saved, { mimeType: "image/png", size: png.length });
+  res.status(201).json(saved);
 }));
 
 generate.post("/video", ah(async (req, res) => {
@@ -83,6 +87,9 @@ generate.post("/video/:id/refresh", ah(async (req, res) => {
   if (job.status !== "completed") return res.json({ ...asset, progress: job.progress ?? 0 });
 
   const content = await openai().videos.downloadContent(asset.openaiJobId);
-  const filePath = await saveFile("videos", `${asset.id}.mp4`, Buffer.from(await content.arrayBuffer()), "video/mp4");
-  res.json(await db.asset.update({ where: { id: asset.id }, data: { status: "PENDING", filePath } }));
+  const mp4 = Buffer.from(await content.arrayBuffer());
+  const filePath = await saveFile("videos", `${asset.id}.mp4`, mp4, "video/mp4");
+  const saved = await db.asset.update({ where: { id: asset.id }, data: { status: "PENDING", filePath } });
+  await addAssetToLibrary(saved, { mimeType: "video/mp4", size: mp4.length });
+  res.json(saved);
 }));

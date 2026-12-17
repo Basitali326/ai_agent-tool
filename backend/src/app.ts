@@ -20,6 +20,7 @@ import { knowledge } from "./routes/knowledge.js";
 import { aiLogs } from "./routes/ailogs.js";
 import { preorders } from "./routes/preorders.js";
 import { cron } from "./routes/cron.js";
+import { library } from "./routes/library.js";
 import { adminLimiter, aiLimiter } from "./lib/limits.js";
 
 const app = express();
@@ -27,7 +28,9 @@ app.set("trust proxy", 1);
 app.use(helmet());
 // Knowledge uploads send files up to 3 MB as base64, so that one route takes a larger body.
 app.use("/api/knowledge/files", express.json({ limit: "5mb" }));
-app.use(express.json({ limit: "1mb" }));
+// Library uploads send raw bytes of any type (a .json file too), so the JSON parser skips that route.
+const json = express.json({ limit: "1mb" });
+app.use((req, res, next) => (req.path === "/api/library/direct" ? next() : json(req, res, next)));
 app.use(cookieParser());
 
 // Storefront widget API: no session, own CORS allow-list. Must sit before the CSRF guard.
@@ -64,6 +67,7 @@ app.use("/api/uploads", uploads);
 app.use("/api/knowledge", knowledge);
 app.use("/api/ai-logs", aiLogs);
 app.use("/api/preorders", preorders);
+app.use("/api/library", library);
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
 app.use(errorHandler);
 

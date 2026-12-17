@@ -47,7 +47,7 @@ export default function MediaUpload({
             multipart: file.size > 50 * 1048576,
             onUploadProgress: (p) => setBusy(`Uploading ${i + 1} of ${files.length}… ${Math.round(p.percentage)}%`),
           });
-          await api<Asset>("/uploads/register", { method: "POST", json: { ...meta, url: blob.url, fileName: file.name } });
+          await api<Asset>("/uploads/register", { method: "POST", json: { ...meta, url: blob.url, fileName: file.name, mimeType: file.type, size: file.size } });
         } else {
           const q = new URLSearchParams(meta);
           await api<Asset>(`/uploads/direct?${q}`, {

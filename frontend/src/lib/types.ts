@@ -50,3 +50,12 @@ export type KnowledgeDoc = {
   id: string; kind: "STORE" | "POLICY" | "PAGE" | "FILE"; title: string; url: string | null; chars: number; sections: number; updatedAt: string;
 };
 export type SyncAll = { products: number; policies: number; pages: number; info: boolean; errors: string[] };
+export type MediaKind = "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT" | "OTHER";
+export type MediaFile = {
+  id: string; name: string; kind: MediaKind; mimeType: string; size: number; folder: string; tags: string[]; alt: string;
+  source: "UPLOAD" | "AI"; storeId: string | null; productId: string | null; assetId: string | null; createdAt: string; updatedAt: string;
+  product?: { title: string } | null; store?: { name: string } | null;
+};
+export type LibrarySummary = {
+  total: number; totalSize: number; kinds: Partial<Record<MediaKind, number>>; folders: { name: string; count: number }[]; driver: "local" | "blob";
+};
