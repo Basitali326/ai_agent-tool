@@ -1,96 +1,91 @@
 "use client";
-// A product's own Content page: one row per functional need, each with its images and videos.
-// A need can hold several of each (one is the "main" one Noor shows). Click an item to review it
-// in the popup: watch, edit the prompt, regenerate, note, approve or reject.
-import { useCallback, useMemo, useRef, useState } from "react";
+// A product's own Content page. The top shows how far the product is (needs covered, items
+// waiting for review); below, every functional need is a small card with the image and video
+// shoppers see for it. A card opens the need's edit screen (NeedStudio), where versions are made,
+// compared and approved. Nothing is generated from this page directly.
+import { useCallback, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { Asset, ContentDetail, MediaFile, NeedMedia } from "@/lib/types";
-import { ACCEPT, maxMb, uploadAsset, uploadMode } from "@/lib/upload";
-import { isMaking, useAssetActions, useMakingPoll, type AssetActions } from "@/lib/media";
+import type { Asset, ContentDetail, NeedMedia } from "@/lib/types";
+import { uploadMode } from "@/lib/upload";
+import { isMaking, useAssetActions, useMakingPoll } from "@/lib/media";
 import { filterNeeds, needCategories } from "@/lib/needs";
 import { Alert, PageSkeleton } from "@/components/ui";
 import Pagination from "@/components/Pagination";
-import LibraryPicker from "@/components/LibraryPicker";
-import MediaCard, { CardButton } from "@/components/media/MediaCard";
+import MediaCard, { MediaThumb } from "@/components/media/MediaCard";
 
-// The popup (with its player) loads only when an item is opened.
+// The edit screen (with its player and forms) and the review popup load only when opened.
+const NeedStudio = dynamic(() => import("@/components/media/NeedStudio"), { ssr: false });
 const MediaPopup = dynamic(() => import("@/components/media/MediaPopup"), { ssr: false });
 
 type Kind = "IMAGE" | "VIDEO";
-type Settings = { notes: string; useProductImage: boolean; seconds: "4" | "8" | "12" };
-const NEEDS_PER_PAGE = 15;
-const LIVE = ["QUEUED", "GENERATING", "PENDING", "APPROVED"];
+type Show = "all" | "review" | "done" | "empty";
+const NEEDS_PER_PAGE = 24;
 
-type Make = {
-  busy: string;
-  perNeed: number;
-  generate: (need: NeedMedia, kind: Kind) => void;
-  upload: (need: NeedMedia, kind: Kind, file: File) => void;
-  pick: (need: NeedMedia, kind: Kind) => void;
+const all = (n: NeedMedia) => [...n.images, ...n.videos];
+const mainOf = (list: Asset[]) => list.find((a) => a.isMain);
+const waiting = (n: NeedMedia) => all(n).filter((a) => a.status === "PENDING").length;
+const isDone = (n: NeedMedia) => !!mainOf(n.images) || !!mainOf(n.videos);
+const SHOW: Record<Show, (n: NeedMedia) => boolean> = {
+  all: () => true,
+  review: (n) => waiting(n) > 0 || all(n).some(isMaking),
+  done: isDone,
+  empty: (n) => all(n).length === 0,
 };
 
-/** One need's images or videos: the items, then a tile to add another. */
-function MediaStrip({ need, kind, make, act, progress, open }: {
-  need: NeedMedia; kind: Kind; make: Make; act: AssetActions; progress: Map<string, Asset>; open: (a: Asset) => void;
-}) {
-  const items = kind === "IMAGE" ? need.images : need.videos;
-  const fileRef = useRef<HTMLInputElement>(null);
+/** One slot on a need card: what shoppers see, else the newest version, else an empty "+". */
+function Slot({ list, kind, progress, onOpen }: { list: Asset[]; kind: Kind; progress: Map<string, Asset>; onOpen: () => void }) {
+  const shown = mainOf(list) ?? list[0];
   const noun = kind === "VIDEO" ? "video" : "image";
-  const tag = `${need.id}-${kind}`;
-  const live = items.filter((a) => LIVE.includes(a.status)).length;
-  const making = items.some(isMaking);
-  const full = live >= make.perNeed;
-  const busy = !!make.busy || !!act.busy;
-
   return (
-    <div className="min-w-0">
-      <p className="mb-1.5 text-xs font-medium text-slate-500">
-        {kind === "VIDEO" ? "Videos" : "Images"} <span className="font-normal">· {live}/{make.perNeed}</span>
-      </p>
-      <div className="flex gap-3 overflow-x-auto pb-1">
-        {items.map((a) => (
-          <MediaCard key={a.id} a={a} progress={progress.get(a.id)?.progress} onOpen={open} className="w-28">
-            <CardButton onClick={() => open(a)}>Edit</CardButton>
-            {a.source === "AI" && !isMaking(a) && (
-              <CardButton disabled={busy || making || full} title={full ? `Limit of ${make.perNeed} reached` : "Make a new take"} onClick={() => act.regenerate(a)}>↻</CardButton>
-            )}
-            {!isMaking(a) && !a.shopifyMediaId && <CardButton danger disabled={busy} aria-label="Delete" onClick={() => act.remove(a)}>Delete</CardButton>}
-          </MediaCard>
-        ))}
-        {!full && (
-          <div className="grid w-28 shrink-0 content-center gap-1.5 rounded-lg border border-dashed border-slate-300 p-2">
-            {making ? (
-              <p className="text-center text-[11px] text-slate-500">One {noun} is being made. Add more when it is done.</p>
-            ) : (
-              <>
-                <button className="btn-primary px-2 py-1 text-xs" disabled={busy} onClick={() => make.generate(need, kind)}>
-                  {make.busy === `gen-${tag}` ? "Queuing…" : `Generate`}
-                </button>
-                <button className="btn-ghost px-2 py-1 text-xs" disabled={busy} onClick={() => fileRef.current?.click()}>
-                  {make.busy.startsWith(`up-${tag}`) ? make.busy.split("|")[1] || "Uploading…" : "Upload"}
-                </button>
-                <button className="btn-ghost px-2 py-1 text-xs" disabled={busy} onClick={() => make.pick(need, kind)}>Library</button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  hidden
-                  accept={ACCEPT[kind]}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (f) make.upload(need, kind, f);
-                  }}
-                />
-              </>
-            )}
-          </div>
-        )}
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={shown ? `Open ${noun}s (${list.length})` : `Add an ${noun}`}
+      className="group relative aspect-[4/5] overflow-hidden rounded-lg bg-slate-100 text-left focus-visible:outline-2 focus-visible:outline-brand"
+    >
+      {shown ? (
+        <>
+          <MediaThumb a={shown} progress={progress.get(shown.id)?.progress} />
+          {!shown.isMain && (
+            <span className="absolute inset-x-0 bottom-0 bg-amber-400/95 py-0.5 text-center text-[10px] font-semibold uppercase tracking-wide text-amber-950">
+              {isMaking(shown) ? "Being made" : shown.status === "PENDING" ? "Needs review" : shown.status.toLowerCase()}
+            </span>
+          )}
+          {list.length > 1 && <span className="absolute right-1.5 top-1.5 rounded-full bg-black/60 px-1.5 text-[10px] font-semibold text-white">{list.length}</span>}
+        </>
+      ) : (
+        <span className="grid h-full place-items-center border-2 border-dashed border-slate-200 text-slate-400 transition group-hover:border-slate-400 group-hover:text-slate-600">
+          <span className="text-center text-xs">
+            <span className="block text-xl leading-none">+</span>
+            {kind === "VIDEO" ? "Video" : "Image"}
+          </span>
+        </span>
+      )}
+    </button>
+  );
+}
+
+function NeedCard({ need, progress, open }: { need: NeedMedia; progress: Map<string, Asset>; open: (n: NeedMedia, k: Kind) => void }) {
+  const review = waiting(need);
+  return (
+    <li className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 transition hover:border-slate-300 hover:shadow-sm">
+      <div className="grid grid-cols-2 gap-2">
+        <Slot list={need.images} kind="IMAGE" progress={progress} onOpen={() => open(need, "IMAGE")} />
+        <Slot list={need.videos} kind="VIDEO" progress={progress} onOpen={() => open(need, "VIDEO")} />
       </div>
-    </div>
+      <button type="button" onClick={() => open(need, need.images.length || !need.videos.length ? "IMAGE" : "VIDEO")} className="min-w-0 text-left">
+        <p className="truncate font-medium text-slate-800" title={need.label}>{need.label}</p>
+        <p className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+          <span className="truncate">{need.category || need.code}</span>
+          {review > 0 && <span className="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 font-medium text-amber-800">{review} to review</span>}
+          {!review && isDone(need) && <span className="ml-auto shrink-0 text-emerald-700">✓ Live</span>}
+        </p>
+      </button>
+    </li>
   );
 }
 
@@ -99,167 +94,118 @@ export default function ContentProduct() {
   const storeId = useSearchParams().get("store") ?? "";
   const qc = useQueryClient();
   const key = useMemo(() => ["content", handle, storeId], [handle, storeId]);
-  const { data, error: loadError } = useQuery({
+  const { data, error } = useQuery({
     queryKey: key,
     queryFn: () => api<ContentDetail>(`/content/products/${encodeURIComponent(handle)}${storeId ? `?storeId=${encodeURIComponent(storeId)}` : ""}`),
   });
   const { data: mode } = useQuery({ queryKey: ["upload-mode"], queryFn: uploadMode, staleTime: Infinity });
   const reload = useCallback(() => qc.invalidateQueries({ queryKey: key }), [qc, key]);
 
-  const act = useAssetActions(reload);
-  const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState({ text: "", ok: false });
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [picking, setPicking] = useState<{ need: NeedMedia; kind: Kind } | null>(null);
-  const [settings, setSettings] = useState<Settings>({ notes: "", useProductImage: true, seconds: "8" });
+  const [open, setOpen] = useState<{ needId: string; kind: Kind } | null>(null);
+  const [popupId, setPopupId] = useState<string | null>(null);
   const [find, setFind] = useState("");
   const [category, setCategory] = useState("");
-  const [withMedia, setWithMedia] = useState(false);
+  const [show, setShow] = useState<Show>("all");
   const [page, setPage] = useState(1);
 
-  const allItems = useMemo(() => [...(data?.needs.flatMap((n) => [...n.images, ...n.videos]) ?? []), ...(data?.other ?? [])], [data]);
-  const progress = useMakingPoll(allItems, reload);
+  const items = useMemo(() => [...(data?.needs.flatMap(all) ?? []), ...(data?.other ?? [])], [data]);
+  const progress = useMakingPoll(items, reload);
 
-  async function run(tag: string, fn: () => Promise<unknown>, ok: string) {
-    setBusy(tag);
-    setMsg({ text: "", ok: false });
-    act.clearMessage();
-    try {
-      await fn();
-      setMsg({ text: ok, ok: true });
-      await reload();
-    } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
-    } finally {
-      setBusy("");
-    }
-  }
-
-  if (!data) return loadError ? <Alert msg={loadError.message} /> : <PageSkeleton />;
+  if (!data) return error ? <Alert msg={error.message} /> : <PageSkeleton />;
   const { product } = data;
-  const base = { storeId: product.storeId, productId: product.id };
-  const categories = needCategories(data.needs);
-  const filtered = filterNeeds(data.needs, category, find).filter((n) => !withMedia || n.images.length || n.videos.length);
+  const counts: Record<Show, number> = {
+    all: data.needs.length,
+    review: data.needs.filter(SHOW.review).length,
+    done: data.needs.filter(SHOW.done).length,
+    empty: data.needs.filter(SHOW.empty).length,
+  };
+  const toReview = items.filter((a) => a.status === "PENDING").length;
+  const filtered = filterNeeds(data.needs, category, find).filter(SHOW[show]);
   const pages = Math.max(1, Math.ceil(filtered.length / NEEDS_PER_PAGE));
   const current = Math.min(page, pages);
   const shown = filtered.slice((current - 1) * NEEDS_PER_PAGE, current * NEEDS_PER_PAGE);
-  const opened = openId ? allItems.find((a) => a.id === openId) : null;
+  const studioNeed = open ? data.needs.find((n) => n.id === open.needId) : undefined;
+  const popupItem = popupId ? data.other.find((a) => a.id === popupId) : undefined;
+  const pct = data.needs.length ? Math.round((counts.done / data.needs.length) * 100) : 0;
   const filterTo = (f: () => void) => {
     f();
     setPage(1);
   };
 
-  const make: Make = {
-    busy,
-    perNeed: data.perNeed,
-    generate: (need, kind) =>
-      run(
-        `gen-${need.id}-${kind}`,
-        () =>
-          api(kind === "IMAGE" ? "/generate/image" : "/generate/video", {
-            method: "POST",
-            json: { ...base, needId: need.id, prompt: settings.notes, useProductImage: settings.useProductImage, ...(kind === "VIDEO" ? { seconds: settings.seconds } : {}) },
-          }),
-        `${kind === "IMAGE" ? "Image" : "Video"} for "${need.label}" queued. It shows here when it is ready${kind === "VIDEO" ? " (a few minutes)" : ""}.`,
-      ),
-    upload: (need, kind, file) => {
-      if (!mode) return setMsg({ text: "Upload settings are still loading. Try again.", ok: false });
-      const tag = `up-${need.id}-${kind}`;
-      run(tag, () => uploadAsset(file, { ...base, kind, title: need.label, needId: need.id }, mode, (p) => setBusy(`${tag}|${p}%`)), `Uploaded for "${need.label}". It waits for approval.`);
-    },
-    pick: (need, kind) => setPicking({ need, kind }),
-  };
-
-  function applyPicked(f: MediaFile) {
-    if (!picking) return;
-    const { need, kind } = picking;
-    run(`pick-${need.id}-${kind}`, () => api("/content/from-library", { method: "POST", json: { ...base, mediaFileId: f.id, needId: need.id } }), `"${f.name}" added to "${need.label}". It waits for approval.`);
-  }
-
-  const notice = act.message.text ? act.message : msg;
-
   return (
     <>
       <Link href="/content" className="mb-4 inline-block text-sm text-slate-600 hover:text-slate-900">← All products</Link>
-      <div className="card mb-6 flex flex-wrap items-start gap-5">
-        <div className="h-28 w-24 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+
+      <section className="card mb-6 grid gap-6 md:grid-cols-[auto_minmax(0,1fr)_16rem] md:items-center">
+        <div className="h-28 w-24 overflow-hidden rounded-lg bg-slate-100">
           {product.imageUrl && <img src={product.imageUrl} alt="" className="h-full w-full object-cover" />}
         </div>
-        <div className="min-w-56 flex-1 space-y-1">
+        <div className="min-w-0 space-y-1">
           <h1 className="text-2xl font-semibold">{product.title}</h1>
           <p className="text-sm text-slate-500">
             {product.store.name} · {product.price && parseFloat(product.price) > 0 ? product.price : "Price on request"} · {product.status}
           </p>
-          <p className="text-xs text-slate-500">{data.libraryCount} file(s) in the Library for this product</p>
-          <a className="text-sm text-brand underline" href={`https://${product.store.shopDomain}/products/${product.handle}`} target="_blank" rel="noreferrer">View on the store</a>
-        </div>
-      </div>
-
-      <Alert msg={notice.ok ? "" : notice.text} />
-      <Alert msg={notice.ok ? notice.text : ""} tone="ok" />
-
-      <section className="card mb-6 space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold">Images and videos per need</h2>
-          <p className="text-sm text-slate-500">
-            Each need can hold up to {data.perNeed} images and {data.perNeed} videos for this product, each with its own keyword. The ★ main approved one is what Noor shows when a shopper asks about that need, and it is never generated again by Noor. Click an item to watch, edit, regenerate or review it.
+          <p className="text-sm">
+            <a className="text-brand underline" href={`https://${product.store.shopDomain}/products/${product.handle}`} target="_blank" rel="noreferrer">View on the store</a>
+            <span className="text-slate-400"> · {data.libraryCount} file(s) in the Library</span>
           </p>
         </div>
-        <div className="grid gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-[1fr_auto_auto]">
-          <div>
-            <label htmlFor="ai-notes" className="label">Extra instructions for AI (optional)</label>
-            <input id="ai-notes" className="input bg-white" maxLength={1000} placeholder="e.g. model seated, warm light" value={settings.notes} onChange={(e) => setSettings({ ...settings, notes: e.target.value })} />
+        <div className="space-y-2 rounded-xl bg-slate-50 p-4">
+          <div className="flex items-baseline justify-between">
+            <p className="text-sm font-medium">Needs live</p>
+            <p className="text-sm tabular-nums text-slate-600">{counts.done} / {data.needs.length}</p>
           </div>
-          <div>
-            <label htmlFor="ai-sec" className="label">Video length</label>
-            <select id="ai-sec" className="input bg-white" value={settings.seconds} onChange={(e) => setSettings({ ...settings, seconds: e.target.value as Settings["seconds"] })}>
-              <option value="4">4 seconds</option>
-              <option value="8">8 seconds</option>
-              <option value="12">12 seconds</option>
-            </select>
+          <div className="h-1.5 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Needs with media shoppers can see">
+            <div className="h-full rounded-full bg-brand" style={{ width: `${pct}%` }} />
           </div>
-          <label className="flex items-end gap-2 pb-2 text-sm">
-            <input type="checkbox" checked={settings.useProductImage} disabled={!product.imageUrl} onChange={(e) => setSettings({ ...settings, useProductImage: e.target.checked })} />
-            Start from the product photo
-          </label>
-          {mode && <p className="text-xs text-slate-500 sm:col-span-3">Uploads: images up to {maxMb(mode, "IMAGE")} MB, videos up to {maxMb(mode, "VIDEO")} MB. Everything is saved in the Library.</p>}
+          <p className="text-xs text-slate-500">{toReview ? `${toReview} version(s) waiting for your review` : "Nothing waiting for review"}</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="needs-heading">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="needs-heading" className="text-lg font-semibold">Needs</h2>
+            <p className="text-sm text-slate-500">Open a need to make, compare and approve its image and video versions. Shoppers see the approved ★ version.</p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <input type="search" aria-label="Search needs" className="input max-w-72" placeholder="Search needs: seated, grip, wudu…" value={find} onChange={(e) => filterTo(() => setFind(e.target.value))} />
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <div role="tablist" aria-label="Show needs" className="flex flex-wrap rounded-lg bg-slate-100 p-1">
+            {(
+              [
+                ["all", "All"],
+                ["review", "To review"],
+                ["done", "Live"],
+                ["empty", "Empty"],
+              ] as const
+            ).map(([k, l]) => (
+              <button
+                key={k}
+                role="tab"
+                aria-selected={show === k}
+                onClick={() => filterTo(() => setShow(k))}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${show === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+              >
+                {l} <span className="tabular-nums text-slate-400">{counts[k]}</span>
+              </button>
+            ))}
+          </div>
+          <input type="search" aria-label="Search needs" className="input max-w-64" placeholder="Search: seated, grip, wudu…" value={find} onChange={(e) => filterTo(() => setFind(e.target.value))} />
           <select aria-label="Body function" className="input w-auto" value={category} onChange={(e) => filterTo(() => setCategory(e.target.value))}>
             <option value="">All body functions</option>
-            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            {needCategories(data.needs).map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={withMedia} onChange={(e) => filterTo(() => setWithMedia(e.target.checked))} />
-            Only needs with media
-          </label>
         </div>
 
         {data.needs.length === 0 ? (
-          <p className="text-sm text-slate-500">No needs yet. Add them on the <Link className="underline" href="/needs">Needs</Link> page.</p>
+          <p className="card text-sm text-slate-500">No needs yet. Add them on the <Link className="underline" href="/needs">Needs</Link> page.</p>
+        ) : shown.length === 0 ? (
+          <p className="card text-center text-sm text-slate-500">No needs match these filters.</p>
         ) : (
           <>
-            <ul className="divide-y divide-slate-100">
-              {shown.length === 0 && <li className="py-6 text-center text-sm text-slate-500">No needs match these filters.</li>}
-              {shown.map((n) => (
-                <li key={n.id} className="grid gap-4 py-4 lg:grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)]">
-                  <div>
-                    <p className="font-medium text-slate-800">{n.label}</p>
-                    <p className="text-xs text-slate-500"><code>{n.code}</code>{n.category ? ` · ${n.category}` : ""}</p>
-                    {n.helpsWith && <p className="text-xs text-slate-500">For: {n.helpsWith}</p>}
-                    {n.prompt && (
-                      <details className="mt-1 text-xs text-slate-600">
-                        <summary className="cursor-pointer text-slate-500">What it must achieve</summary>
-                        <p className="mt-1">{n.prompt}</p>
-                      </details>
-                    )}
-                  </div>
-                  <MediaStrip need={n} kind="IMAGE" make={make} act={act} progress={progress} open={(a) => setOpenId(a.id)} />
-                  <MediaStrip need={n} kind="VIDEO" make={make} act={act} progress={progress} open={(a) => setOpenId(a.id)} />
-                </li>
-              ))}
+            <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
+              {shown.map((n) => <NeedCard key={n.id} need={n} progress={progress} open={(need, kind) => setOpen({ needId: need.id, kind })} />)}
             </ul>
             <Pagination page={current} pageSize={NEEDS_PER_PAGE} total={filtered.length} onPage={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
           </>
@@ -267,17 +213,35 @@ export default function ContentProduct() {
       </section>
 
       {data.other.length > 0 && (
-        <section className="card">
+        <section className="card mt-8">
           <h2 className="mb-1 text-lg font-semibold">Other media for this product</h2>
           <p className="mb-4 text-sm text-slate-500">Made in the studios without a need. These go to the Shopify product gallery when approved.</p>
           <div className="flex flex-wrap gap-3">
-            {data.other.map((a) => <MediaCard key={a.id} a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => setOpenId(x.id)} className="w-28" />)}
+            {data.other.map((a) => <MediaCard key={a.id} a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => setPopupId(x.id)} className="w-28" />)}
           </div>
         </section>
       )}
 
-      {opened && <MediaPopup asset={{ ...opened, product: { title: product.title, handle: product.handle } }} act={act} onClose={() => setOpenId(null)} />}
-      {picking && <LibraryPicker kind={picking.kind} productId={product.id} onPick={applyPicked} onClose={() => setPicking(null)} />}
+      {studioNeed && open && (
+        <NeedStudio
+          key={studioNeed.id}
+          need={studioNeed}
+          product={{ id: product.id, storeId: product.storeId, title: product.title, imageUrl: product.imageUrl }}
+          perNeed={data.perNeed}
+          initialKind={open.kind}
+          uploadMode={mode}
+          progress={progress}
+          onChanged={reload}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {popupItem && <OtherPopup asset={{ ...popupItem, product: { title: product.title, handle: product.handle } }} onChanged={reload} onClose={() => setPopupId(null)} />}
     </>
   );
+}
+
+/** Review popup for media without a need (keeps its own actions). */
+function OtherPopup({ asset, onChanged, onClose }: { asset: Asset; onChanged: () => Promise<unknown>; onClose: () => void }) {
+  const act = useAssetActions(onChanged);
+  return <MediaPopup asset={asset} act={act} onClose={onClose} />;
 }

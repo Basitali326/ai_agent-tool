@@ -2,6 +2,8 @@
 // rules and queues the item (lib/jobs.ts): it answers at once with status QUEUED, and the portal
 // polls /status until the item is PENDING (waiting for approval) or FAILED.
 // With a needId the prompt is built from the need and the item gets its own unique keyword.
+// Each item of a product + need + kind is one version (v1, v2…): a new version can start from
+// the product photo or edit an existing image version (baseAssetId), with a prompt written in full.
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { db } from "../lib/db.js";
@@ -19,10 +21,28 @@ async function productFor(storeId: string, productId: string) {
   return p;
 }
 
-/** A free prompt, or a need (its prompt is built for the product) plus optional extra notes. */
+/**
+ * A free prompt, or a need (its prompt is built for the product) plus optional extra notes.
+ * `exactPrompt` is used word for word (the edit screen's prompt); `baseAssetId` is an image to edit.
+ */
 const promptFields = z
-  .object({ prompt: z.string().trim().max(4000).default(""), needId: z.string().max(100).optional(), title: z.string().trim().max(80).default("") })
-  .refine((b) => b.needId || b.prompt.length >= 3, { message: "Write a prompt or pick a need", path: ["prompt"] });
+  .object({
+    prompt: z.string().trim().max(4000).default(""),
+    exactPrompt: z.string().trim().min(3).max(4000).optional(),
+    needId: z.string().max(100).optional(),
+    baseAssetId: z.string().max(40).optional(),
+    title: z.string().trim().max(80).default(""),
+  })
+  .refine((b) => b.needId || b.exactPrompt || b.prompt.length >= 3, { message: "Write a prompt or pick a need", path: ["prompt"] });
+
+/** The image a new version edits: it must be an image of the same product with a file. */
+async function checkBase(baseAssetId: string | undefined, productId: string) {
+  if (!baseAssetId) return undefined;
+  const base = await db.asset.findUnique({ where: { id: baseAssetId }, select: { productId: true, kind: true, filePath: true } });
+  if (!base || base.productId !== productId) throw new HttpError(404, "The version to edit was not found for this product");
+  if (base.kind !== "IMAGE" || !base.filePath) throw new HttpError(400, "Only a finished image can be edited");
+  return baseAssetId;
+}
 
 const imageBody = z
   .object({
@@ -59,6 +79,7 @@ type Start = {
 /** The shared path for new, need and regenerated items: rules, daily cap, then the queue. */
 async function start(req: Request, s: Start) {
   const product = await productFor(s.storeId, s.productId);
+  s.input.baseAssetId = await checkBase(s.input.baseAssetId, product.id);
   const { keyword, need } = await claimKeyword(product.id, s.needId, s.kind);
   const prompt = s.fullPrompt || (need ? needPrompt(need, product.title, s.notes, s.kind) : s.notes);
   await takeQuota(req.user?.id, s.kind);
@@ -78,8 +99,8 @@ async function start(req: Request, s: Start) {
 generate.post("/image", ah(async (req, res) => {
   const b = imageBody.parse(req.body);
   const asset = await start(req, {
-    kind: "IMAGE", storeId: b.storeId, productId: b.productId, needId: b.needId, notes: b.prompt, title: b.title,
-    input: { useProductImage: b.useProductImage, size: b.size },
+    kind: "IMAGE", storeId: b.storeId, productId: b.productId, needId: b.needId, notes: b.prompt, fullPrompt: b.exactPrompt, title: b.title,
+    input: { useProductImage: b.useProductImage, size: b.size, baseAssetId: b.baseAssetId },
   });
   res.status(202).json(asset);
 }));
@@ -87,27 +108,36 @@ generate.post("/image", ah(async (req, res) => {
 generate.post("/video", ah(async (req, res) => {
   const b = videoBody.parse(req.body);
   const asset = await start(req, {
-    kind: "VIDEO", storeId: b.storeId, productId: b.productId, needId: b.needId, notes: b.prompt, title: b.title,
-    input: { useProductImage: b.useProductImage, seconds: Number(b.seconds), shape: b.size },
+    kind: "VIDEO", storeId: b.storeId, productId: b.productId, needId: b.needId, notes: b.prompt, fullPrompt: b.exactPrompt, title: b.title,
+    input: { useProductImage: b.useProductImage, seconds: Number(b.seconds), shape: b.size, baseAssetId: b.baseAssetId },
   });
   res.status(202).json(asset);
 }));
 
 /**
- * Makes a new take of an item, with its prompt as is or as edited in the review popup.
- * The old item stays (compare, then delete the one you don't want); the new one is a new item
- * with its own keyword, so the same per-need rules and daily cap apply.
+ * Makes a new version of an item, with its prompt as is or as edited. An image (AI or uploaded)
+ * is edited by default (`edit: true`): the new version starts from this one. A video, or an
+ * image with `edit: false`, starts again from the product photo. The old version stays; the new
+ * one has its own keyword, so the same per-need rules and daily cap apply.
  */
 generate.post("/:id/regenerate", ah(async (req, res) => {
-  const { prompt } = z.object({ prompt: z.string().trim().min(3).max(4000).optional() }).parse(req.body ?? {});
+  const b = z
+    .object({ prompt: z.string().trim().min(3).max(4000).optional(), edit: z.boolean().default(true) })
+    .parse(req.body ?? {});
   const a = await db.asset.findUnique({ where: { id: String(req.params.id) } });
   if (!a) throw new HttpError(404, "Item not found");
-  if (a.source !== "AI") throw new HttpError(400, "Only AI items can be regenerated. Upload a new file instead.");
   const prev = (a.jobInput ?? {}) as Partial<JobInput>;
+  const editThis = b.edit && a.kind === "IMAGE" && !!a.filePath;
+  // An upload's saved "prompt" is only its title or file name: it needs a real prompt to run.
+  const prompt = b.prompt ?? (a.source === "AI" ? a.prompt : undefined);
+  if (!prompt) throw new HttpError(400, "Write what to change in the prompt first");
   const asset = await start(req, {
     kind: a.kind as "IMAGE" | "VIDEO", storeId: a.storeId, productId: a.productId, needId: a.needId,
-    notes: "", fullPrompt: prompt ?? a.prompt, title: a.title,
-    input: { useProductImage: prev.useProductImage ?? true, size: prev.size, seconds: prev.seconds, shape: prev.shape },
+    notes: "", fullPrompt: prompt, title: a.title,
+    input: {
+      useProductImage: prev.useProductImage ?? true, size: prev.size, seconds: prev.seconds, shape: prev.shape,
+      baseAssetId: editThis ? a.id : prev.baseAssetId,
+    },
   });
   res.status(202).json(asset);
 }));

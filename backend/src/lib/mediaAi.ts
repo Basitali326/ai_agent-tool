@@ -40,8 +40,11 @@ function geminiError(kind: "image" | "video", status: number, message: string): 
 let gemini: GoogleGenAI | null = null;
 const geminiClient = () => (gemini ??= new GoogleGenAI({ apiKey: geminiKey() }));
 
+/** An image the AI starts from: the product photo, or a version being edited. */
+export type ImageSource = { data: Buffer; mimeType: string };
+
 /** Downloads the product photo to start from (keeps the real garment). */
-async function fetchImage(url: string) {
+export async function fetchImage(url: string): Promise<ImageSource> {
   const res = await fetch(url);
   if (!res.ok) throw new HttpError(502, "Could not download the product image");
   return { data: Buffer.from(await res.arrayBuffer()), mimeType: (res.headers.get("content-type") ?? "image/jpeg").split(";")[0] };
@@ -50,8 +53,7 @@ async function fetchImage(url: string) {
 const ASPECT: Record<ImageSize, string> = { "1024x1024": "1:1", "1024x1536": "2:3", "1536x1024": "3:2" };
 
 /** Generates one image and returns it as PNG (Shopify publishing and the Library expect PNG for AI images). */
-export async function generateImage(prompt: string, size: ImageSize, productImageUrl: string | null): Promise<Buffer> {
-  const source = productImageUrl ? await fetchImage(productImageUrl) : null;
+export async function generateImage(prompt: string, size: ImageSize, source: ImageSource | null): Promise<Buffer> {
 
   if (mediaProvider() === "openai") {
     const ai = openai();
@@ -70,7 +72,7 @@ export async function generateImage(prompt: string, size: ImageSize, productImag
           role: "user",
           parts: [
             ...(source ? [{ inlineData: { data: source.data.toString("base64"), mimeType: source.mimeType } }] : []),
-            { text: source ? `Edit this product photo. ${prompt}` : prompt },
+            { text: source ? `Edit this image. Keep the garment exactly as it is. ${prompt}` : prompt },
           ],
         },
       ],
@@ -116,14 +118,14 @@ type Interaction = {
 };
 
 /** Starts a video. Returns the job id to poll with videoStatus(). */
-export async function startVideo(opts: { prompt: string; seconds: number; shape: VideoShape; productImageUrl?: string | null }): Promise<string> {
+export async function startVideo(opts: { prompt: string; seconds: number; shape: VideoShape; image?: ImageSource | null }): Promise<string> {
   if (mediaProvider() === "openai") {
     const job = await openai().videos.create({
       model: env.videoModel, prompt: opts.prompt, seconds: String(opts.seconds) as "4" | "8" | "12", size: opts.shape,
     });
     return job.id;
   }
-  const image = opts.productImageUrl ? await fetchImage(opts.productImageUrl) : null;
+  const image = opts.image ?? null;
   const it = await geminiRest<Interaction>("/interactions", {
     method: "POST",
     body: JSON.stringify({

@@ -22,6 +22,8 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
   const busy = act.busy === a.id;
   const edited = title !== a.title || prompt !== a.prompt || note !== (a.reviewNote ?? "");
   const ai = a.source === "AI";
+  // Images (AI or uploaded) are edited into a new version; videos are made again from the prompt.
+  const canRemake = a.kind === "IMAGE" ? !!a.filePath : ai;
   const keep = (out: Asset | null) => out && setA((cur) => ({ ...cur, ...out }));
   const saveEdits = async () => keep(await act.save(a, { title, prompt, reviewNote: note }));
 
@@ -65,11 +67,11 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
               <input id="mp-title" className="input" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <div>
-              <label htmlFor="mp-prompt" className="label">{ai ? "Prompt" : "Description"}</label>
+              <label htmlFor="mp-prompt" className="label">{ai ? "Prompt" : "Prompt for a new version"}</label>
               <textarea id="mp-prompt" rows={6} className="input text-sm" maxLength={4000} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-              {ai && (
+              {canRemake && (
                 <button className="btn-ghost mt-2 w-full" disabled={busy || prompt.trim().length < 3} onClick={() => act.regenerate(a, prompt.trim())}>
-                  ↻ Regenerate {prompt !== a.prompt ? "with this prompt" : ""}
+                  ↻ Make a new version{prompt !== a.prompt ? " with this prompt" : ""}
                 </button>
               )}
             </div>

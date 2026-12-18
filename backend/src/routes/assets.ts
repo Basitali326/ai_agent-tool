@@ -74,7 +74,8 @@ assets.get("/:id/file", ah(async (req, res) => {
  * Approves an item. General media is published to the Shopify product gallery. Media made for a
  * functional need is not: it is shown only for that need (Noor), never in the gallery or "How to wear".
  */
-const reviewBody = z.object({ note: z.string().trim().max(1000).optional() });
+/** `main`: on approve, also make this the one shoppers see for its need (the edit screen does this). */
+const reviewBody = z.object({ note: z.string().trim().max(1000).optional(), main: z.boolean().optional() });
 /** The review note is kept when none is sent. */
 const noteData = (note: string | undefined) => (note === undefined ? {} : { reviewNote: note });
 
@@ -85,13 +86,14 @@ async function changed(id: string) {
 }
 
 assets.post("/:id/approve", ah(async (req, res) => {
-  const { note } = reviewBody.parse(req.body ?? {});
+  const { note, main } = reviewBody.parse(req.body ?? {});
   const a = await get(String(req.params.id));
   if (a.status !== "PENDING" && a.status !== "REJECTED") throw new HttpError(409, `Cannot approve a ${a.status} asset`);
   if (!a.filePath) throw new HttpError(409, "Asset has no file");
   if (a.needId) {
     await db.asset.update({ where: { id: a.id }, data: { status: "APPROVED", publishedAt: new Date(), error: null, ...noteData(note) } });
-    await ensureMain(a.productId, a.needId, a.kind);
+    if (main) await setMain(a.id);
+    else await ensureMain(a.productId, a.needId, a.kind);
     res.json(await changed(a.id));
     return;
   }

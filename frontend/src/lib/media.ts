@@ -12,6 +12,12 @@ export const isMaking = (a: Pick<Asset, "status">) => a.status === "QUEUED" || a
 export const noun = (a: Pick<Asset, "kind">) => (a.kind === "VIDEO" ? "video" : "image");
 
 export type Edit = { title?: string; prompt?: string; reviewNote?: string };
+
+/** A need item's version number, from its keyword (`…-image` is v1, `…-image-3` is v3). */
+export function versionOf(a: Pick<Asset, "keyword">) {
+  const m = a.keyword?.match(/-(?:image|video)(?:-(\d+))?$/);
+  return m ? Number(m[2] ?? 1) : null;
+}
 export type AssetActions = ReturnType<typeof useAssetActions>;
 
 /**
@@ -48,10 +54,15 @@ export function useAssetActions(onChanged: () => unknown) {
     busy,
     message,
     clearMessage: () => setMessage({ text: "", ok: false }),
-    approve: (a: Asset, note?: string) =>
-      run(a, () => post(`/assets/${a.id}/approve`, { note }), a.needId ? `Approved for "${a.need?.label ?? "its need"}". Noor can show it now.` : "Approved and published to Shopify and the chat."),
+    /** `main`: also make it the version shoppers see for its need. */
+    approve: (a: Asset, note?: string, main?: boolean) =>
+      run(
+        a,
+        () => post(`/assets/${a.id}/approve`, { note, main }),
+        a.needId ? (main ? "Approved. Shoppers now see this version." : `Approved for "${a.need?.label ?? "its need"}".`) : "Approved and published to Shopify and the chat.",
+      ),
     reject: (a: Asset, note?: string) => run(a, () => post(`/assets/${a.id}/reject`, { note }), "Rejected."),
-    makeMain: (a: Asset) => run(a, () => post(`/assets/${a.id}/main`), `This is now the main ${noun(a)} Noor shows.`),
+    makeMain: (a: Asset) => run(a, () => post(`/assets/${a.id}/main`), `Shoppers now see this ${noun(a)}.`),
     save: (a: Asset, edit: Edit) => run(a, () => api<Asset>(`/assets/${a.id}`, { method: "PATCH", json: edit }), "Saved."),
     async unpublish(a: Asset) {
       const ok = await confirm({
@@ -75,11 +86,11 @@ export function useAssetActions(onChanged: () => unknown) {
     },
     async regenerate(a: Asset, prompt?: string) {
       const ok = await confirm({
-        title: `Make a new ${noun(a)}?`,
-        body: `A new take is made${prompt && prompt !== a.prompt ? " with your edited prompt" : ""} and waits for approval. This one stays until you delete it. It uses AI credits and counts towards today's limit.`,
-        confirmLabel: "Regenerate",
+        title: `Make a new version of this ${noun(a)}?`,
+        body: `${a.kind === "IMAGE" ? "The AI edits this image" : "A new video is made"}${prompt && prompt !== a.prompt ? " with your prompt" : ""}, and the new version waits for approval. This one is kept. It uses AI credits and counts towards today's limit.`,
+        confirmLabel: "Make new version",
       });
-      return ok ? run(a, () => post(`/generate/${a.id}/regenerate`, prompt ? { prompt } : {}), `New ${noun(a)} queued. It shows here when it is ready.`) : null;
+      return ok ? run(a, () => post(`/generate/${a.id}/regenerate`, prompt ? { prompt } : {}), `New version queued. It shows here when it is ready.`) : null;
     },
   };
 }

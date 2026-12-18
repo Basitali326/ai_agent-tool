@@ -8,11 +8,20 @@ import type { Asset } from "@prisma/client";
 import { db } from "./db.js";
 import { saveFile } from "./files.js";
 import { addAssetToLibrary } from "./library.js";
-import { generateImage, startVideo, videoStatus, type ImageSize, type VideoShape } from "./mediaAi.js";
+import sharp from "sharp";
+import { fetchImage, generateImage, startVideo, videoStatus, type ImageSize, type ImageSource, type VideoShape } from "./mediaAi.js";
+import { readStored } from "./storage.js";
 import { giveBackQuota } from "./quota.js";
 import { invalidate } from "./cache.js";
 
-export type JobInput = { useProductImage: boolean; size?: ImageSize; seconds?: number; shape?: VideoShape };
+export type JobInput = {
+  useProductImage: boolean;
+  size?: ImageSize;
+  seconds?: number;
+  shape?: VideoShape;
+  /** An image version to edit (a new version of it), instead of starting from the product photo. */
+  baseAssetId?: string;
+};
 
 /** A queued job not picked up after this long is started again by the next status check. */
 const QUEUED_RESTART_MS = 15_000;
@@ -60,20 +69,32 @@ async function fail(a: Pick<Asset, "id" | "kind" | "createdById">, error: string
   contentChanged();
 }
 
+/** What the AI starts from: the version being edited, else the product photo, else nothing. */
+async function startImage(input: JobInput, productImageUrl: string | null): Promise<ImageSource | null> {
+  if (input.baseAssetId) {
+    const base = await db.asset.findUnique({ where: { id: input.baseAssetId }, select: { kind: true, filePath: true } });
+    if (base?.kind === "IMAGE" && base.filePath) {
+      // Stored images can be JPEG, PNG or WebP: hand the AI one known format.
+      return { data: await sharp(await readStored(base.filePath)).png().toBuffer(), mimeType: "image/png" };
+    }
+  }
+  return input.useProductImage && productImageUrl ? fetchImage(productImageUrl) : null;
+}
+
 async function runJob(id: string) {
   if (!(await claim(id))) return;
   const a = await db.asset.findUnique({ where: { id }, include: { product: { select: { imageUrl: true } } } });
   if (!a) return;
   const input = (a.jobInput ?? { useProductImage: true }) as JobInput;
-  const productImageUrl = input.useProductImage ? a.product.imageUrl : null;
   try {
+    const source = await startImage(input, a.product.imageUrl);
     if (a.kind === "IMAGE") {
-      const png = await generateImage(a.prompt, input.size ?? "1024x1024", productImageUrl);
+      const png = await generateImage(a.prompt, input.size ?? "1024x1024", source);
       const filePath = await saveFile("images", `${a.id}.png`, png, "image/png");
       const saved = await db.asset.update({ where: { id }, data: { status: "PENDING", filePath, lockedAt: null } });
       await addAssetToLibrary(saved, { mimeType: "image/png", size: png.length, data: png });
     } else {
-      const jobId = await startVideo({ prompt: a.prompt, seconds: input.seconds ?? 8, shape: input.shape ?? "720x1280", productImageUrl });
+      const jobId = await startVideo({ prompt: a.prompt, seconds: input.seconds ?? 8, shape: input.shape ?? "720x1280", image: source });
       await db.asset.update({ where: { id }, data: { openaiJobId: jobId } });
     }
     contentChanged();

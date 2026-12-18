@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
-import { activeNeeds, claimKeyword, keywordTaken, MEDIA_PER_NEED } from "../lib/needs.js";
+import { activeNeeds, claimKeyword, keywordTaken, MEDIA_PER_NEED, needPrompt } from "../lib/needs.js";
 import { cached } from "../lib/cache.js";
 import { contentChanged } from "../lib/jobs.js";
 import { takeQuota } from "../lib/quota.js";
@@ -36,7 +36,7 @@ content.get("/products", ah(async (req, res) => {
 const assetSelect = {
   id: true, kind: true, status: true, title: true, keyword: true, needId: true, source: true, prompt: true,
   filePath: true, error: true, shopifyMediaId: true, createdAt: true, productId: true, model: true,
-  isMain: true, reviewNote: true, need: { select: { label: true } },
+  isMain: true, reviewNote: true, jobInput: true, need: { select: { label: true } },
 } as const;
 
 const ORDER: Record<string, number> = { APPROVED: 0, PENDING: 1, GENERATING: 2, QUEUED: 2, REJECTED: 3, FAILED: 4 };
@@ -62,7 +62,13 @@ content.get("/products/:handle", ah(async (req, res) => {
     product,
     libraryCount,
     perNeed: MEDIA_PER_NEED,
-    needs: needs.map((n) => ({ ...n, images: forNeed(n.id, "IMAGE"), videos: forNeed(n.id, "VIDEO") })),
+    needs: needs.map((n) => ({
+      ...n,
+      images: forNeed(n.id, "IMAGE"),
+      videos: forNeed(n.id, "VIDEO"),
+      // The edit screen starts from these when a need has no AI version yet.
+      prompts: { IMAGE: needPrompt(n, product.title, "", "IMAGE"), VIDEO: needPrompt(n, product.title, "", "VIDEO") },
+    })),
     // Studio media without a need, plus need media whose need was switched off.
     other: assets.filter((a) => !a.needId || !needs.some((n) => n.id === a.needId)),
   });

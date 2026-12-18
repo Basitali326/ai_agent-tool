@@ -18,6 +18,8 @@ export type Asset = {
   needId?: string | null; keyword?: string | null; need?: { label: string } | null;
   /** The approved image / video Noor shows for its need. */
   isMain?: boolean; reviewNote?: string;
+  /** How it was made; `baseAssetId` is the image version it was edited from. */
+  jobInput?: { baseAssetId?: string } | null;
 };
 export type Question = { id: string; storeId: string; productId: string | null; text: string; textAr: string; sortOrder: number };
 export type FeedbackRow = {
@@ -70,7 +72,7 @@ export type Need = {
 export type MediaCounts = Partial<Record<"APPROVED" | "PENDING" | "QUEUED" | "GENERATING" | "REJECTED" | "FAILED", number>>;
 export type ContentProduct = Product & { media: MediaCounts };
 /** A need on a product page with all of its images and videos, main first. */
-export type NeedMedia = Need & { images: Asset[]; videos: Asset[] };
+export type NeedMedia = Need & { images: Asset[]; videos: Asset[]; prompts: Record<"IMAGE" | "VIDEO", string> };
 export type ContentDetail = {
   product: Product & { storeId: string; store: { id: string; name: string; shopDomain: string } };
   libraryCount: number;
