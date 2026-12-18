@@ -22,7 +22,7 @@ export default function Videos() {
   const [refresh, setRefresh] = useState(0);
   const onPick = useCallback((v: typeof sel) => setSel(v), []);
 
-  // Poll Sora for videos still generating.
+  // Poll the AI provider for videos still generating.
   const poll = useCallback((assets: Asset[], update: (a: Asset) => void) => {
     const generating = assets.filter((a) => a.status === "GENERATING");
     if (!generating.length) return;

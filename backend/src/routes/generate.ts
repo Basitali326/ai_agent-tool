@@ -1,13 +1,11 @@
-// Image + video generation with OpenAI. New assets land in the approval queue and the Library.
+// Image + video generation (Gemini or OpenAI, see lib/mediaAi.ts). New assets land in the approval queue and the Library.
 // With a needId the prompt comes from the need (hidden zipper, velcro...) and the item gets a unique keyword:
 // one live image and one live video per product + need, checked before any AI credits are spent.
 import { Router } from "express";
 import { z } from "zod";
-import { toFile } from "openai";
 import { db } from "../lib/db.js";
-import { env } from "../lib/env.js";
 import { ah, HttpError } from "../lib/http.js";
-import { openai } from "../lib/openai.js";
+import { generateImage, imageModelName, startVideo, videoModelName, videoStatus } from "../lib/mediaAi.js";
 import { saveFile } from "../lib/files.js";
 import { addAssetToLibrary } from "../lib/library.js";
 import { claimKeyword, keywordTaken, needPrompt } from "../lib/needs.js";
@@ -42,13 +40,13 @@ generate.post("/image", ah(async (req, res) => {
   const asset = await db.asset
     .create({
       data: {
-        kind: "IMAGE", storeId: b.storeId, productId: b.productId, prompt, model: env.imageModel, status: "GENERATING",
+        kind: "IMAGE", storeId: b.storeId, productId: b.productId, prompt, model: imageModelName(), status: "GENERATING",
         title: b.title || need?.label || "", needId: need?.id ?? null, keyword,
       },
     })
     .catch(keywordTaken);
   try {
-    const png = await makeImage(prompt, b.size, b.useProductImage ? product.imageUrl : null);
+    const png = await generateImage(prompt, b.size, b.useProductImage ? product.imageUrl : null);
     const filePath = await saveFile("images", `${asset.id}.png`, png, "image/png");
     const saved = await db.asset.update({ where: { id: asset.id }, data: { status: "PENDING", filePath } });
     await addAssetToLibrary(saved, { mimeType: "image/png", size: png.length, data: png });
@@ -59,28 +57,13 @@ generate.post("/image", ah(async (req, res) => {
   }
 }));
 
-/** Edits the product photo (keeps the real garment) when there is one, otherwise generates from text. */
-async function makeImage(prompt: string, size: "1024x1024" | "1024x1536" | "1536x1024", productImageUrl: string | null) {
-  const ai = openai();
-  let b64: string | undefined;
-  if (productImageUrl) {
-    const img = await fetch(productImageUrl);
-    if (!img.ok) throw new HttpError(502, "Could not download the product image");
-    const file = await toFile(Buffer.from(await img.arrayBuffer()), "product.png", { type: img.headers.get("content-type") ?? "image/png" });
-    b64 = (await ai.images.edit({ model: env.imageModel, image: file, prompt, size })).data?.[0]?.b64_json;
-  } else {
-    b64 = (await ai.images.generate({ model: env.imageModel, prompt, size })).data?.[0]?.b64_json;
-  }
-  if (!b64) throw new HttpError(502, "OpenAI returned no image");
-  return Buffer.from(b64, "base64");
-}
-
 generate.post("/video", ah(async (req, res) => {
   const b = z
     .object({
       storeId: z.string(),
       productId: z.string(),
       seconds: z.enum(["4", "8", "12"]).default("8"),
+      useProductImage: z.boolean().default(true),
       size: z.enum(["720x1280", "1280x720"]).default("720x1280"),
     })
     .and(promptFields)
@@ -92,34 +75,31 @@ generate.post("/video", ah(async (req, res) => {
   const asset = await db.asset
     .create({
       data: {
-        kind: "VIDEO", storeId: b.storeId, productId: b.productId, prompt, model: env.videoModel, status: "GENERATING",
+        kind: "VIDEO", storeId: b.storeId, productId: b.productId, prompt, model: videoModelName(), status: "GENERATING",
         title: b.title || need?.label || "", needId: need?.id ?? null, keyword,
       },
     })
     .catch(keywordTaken);
   try {
-    const job = await openai().videos.create({ model: env.videoModel, prompt, seconds: b.seconds, size: b.size });
-    res.status(201).json(await db.asset.update({ where: { id: asset.id }, data: { openaiJobId: job.id } }));
+    const jobId = await startVideo({ prompt, seconds: Number(b.seconds), shape: b.size, productImageUrl: b.useProductImage ? product.imageUrl : null });
+    res.status(201).json(await db.asset.update({ where: { id: asset.id }, data: { openaiJobId: jobId } }));
   } catch (e) {
     await db.asset.delete({ where: { id: asset.id } });
     throw e;
   }
 }));
 
-/** Polls Sora; when finished, downloads the MP4 and moves the asset to PENDING. */
+/** Polls the video job (Gemini or Sora); when finished, downloads the MP4 and moves the asset to PENDING. */
 generate.post("/video/:id/refresh", ah(async (req, res) => {
   const asset = await db.asset.findUnique({ where: { id: String(req.params.id) } });
   if (!asset || asset.kind !== "VIDEO" || !asset.openaiJobId) throw new HttpError(404, "Video not found");
   if (asset.status !== "GENERATING") return res.json(asset);
 
-  const job = await openai().videos.retrieve(asset.openaiJobId);
-  if (job.status === "failed") {
-    return res.json(await db.asset.update({ where: { id: asset.id }, data: { status: "FAILED", error: job.error?.message ?? "Generation failed" } }));
-  }
-  if (job.status !== "completed") return res.json({ ...asset, progress: job.progress ?? 0 });
+  const st = await videoStatus(asset.openaiJobId);
+  if (st.state === "failed") return res.json(await db.asset.update({ where: { id: asset.id }, data: { status: "FAILED", error: st.error } }));
+  if (st.state === "running") return res.json({ ...asset, progress: st.progress ?? 0 });
 
-  const content = await openai().videos.downloadContent(asset.openaiJobId);
-  const mp4 = Buffer.from(await content.arrayBuffer());
+  const mp4 = st.mp4;
   const filePath = await saveFile("videos", `${asset.id}.mp4`, mp4, "video/mp4");
   const saved = await db.asset.update({ where: { id: asset.id }, data: { status: "PENDING", filePath } });
   await addAssetToLibrary(saved, { mimeType: "video/mp4", size: mp4.length });
