@@ -29,7 +29,7 @@ export default function LoginForm() {
     <form onSubmit={submit} className="card w-full max-w-sm space-y-4">
       <div>
         <h1 className="text-xl font-semibold">AI Studio Portal</h1>
-        <p className="text-sm text-slate-500">Super admin sign in</p>
+        <p className="text-sm text-slate-500">Sign in</p>
       </div>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <div>

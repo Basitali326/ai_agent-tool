@@ -2,6 +2,7 @@
 import { useCallback, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { Need } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton } from "@/components/ui";
 import Pagination from "@/components/Pagination";
@@ -80,6 +81,7 @@ const PAGE_SIZE = 20;
 
 /** The need -> solution list. Each product can hold several images and videos per active need. */
 export default function Needs() {
+  const can = useCan();
   const qc = useQueryClient();
   const { data, error: loadError } = useQuery({ queryKey: ["needs"], queryFn: () => api<Need[]>("/needs") });
   const error = loadError?.message ?? "";
@@ -120,7 +122,7 @@ export default function Needs() {
   return (
     <>
       <PageHeader title="Needs" sub="Qiyafa Functional Needs List. Every product can hold several images and videos per need; the main approved one is what Noor shows when a shopper asks.">
-        <button className="btn-primary shrink-0" onClick={() => setEditing("new")}>Add need</button>
+        {can("needs.create") && <button className="btn-primary shrink-0" onClick={() => setEditing("new")}>Add need</button>}
       </PageHeader>
       <Alert msg={error || (msg.ok ? "" : msg.text)} />
       <Alert msg={msg.ok ? msg.text : ""} tone="ok" />
@@ -160,8 +162,8 @@ export default function Needs() {
                     </p>
                   </div>
                   <div className="flex gap-2">
-                    <button className="btn-ghost" onClick={() => setEditing(n.id)}>Edit</button>
-                    <button className="btn-ghost text-red-700" onClick={() => remove(n)}>Delete</button>
+                    {can("needs.edit") && <button className="btn-ghost" onClick={() => setEditing(n.id)}>Edit</button>}
+                    {can("needs.delete") && <button className="btn-ghost text-red-700" onClick={() => remove(n)}>Delete</button>}
                   </div>
                 </div>
               )}

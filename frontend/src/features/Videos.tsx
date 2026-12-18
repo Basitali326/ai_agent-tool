@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { Asset, Product } from "@/lib/types";
 import { Alert, PageHeader } from "@/components/ui";
 import StoreProductPicker from "@/components/StoreProductPicker";
@@ -10,7 +11,12 @@ import SourceTabs from "@/components/SourceTabs";
 
 export default function Videos() {
   const [sel, setSel] = useState<{ storeId: string; product: Product | null }>({ storeId: "", product: null });
-  const [tab, setTab] = useState<"upload" | "ai">("upload");
+  const can = useCan();
+  const canUpload = can("media.upload");
+  const canGenerate = can("media.generate");
+  const [picked, setTab] = useState<"upload" | "ai">("upload");
+  // Only the ways of adding media this role has.
+  const tab = canUpload && canGenerate ? picked : canUpload ? "upload" : "ai";
   const [prompt, setPrompt] = useState("");
   const [title, setTitle] = useState("");
   const [seconds, setSeconds] = useState("8");
@@ -44,8 +50,10 @@ export default function Videos() {
       <div className="card mb-8 space-y-5">
         <StoreProductPicker onChange={onPick} />
         <div>
-          <SourceTabs value={tab} onChange={setTab} />
-          {tab === "upload" ? (
+          {canUpload && canGenerate && <SourceTabs value={tab} onChange={setTab} />}
+          {!canUpload && !canGenerate ? (
+            <p className="text-sm text-slate-500">Your role can view media here but not add it.</p>
+          ) : tab === "upload" ? (
             <MediaUpload kind="VIDEO" storeId={sel.storeId} productId={sel.product?.id} onDone={() => setRefresh((r) => r + 1)} />
           ) : (
             <form onSubmit={generate} className="space-y-4">

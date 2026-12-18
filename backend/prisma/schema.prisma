@@ -12,12 +12,35 @@ datasource db {
 }
 
 model User {
-  id           String    @id @default(cuid())
-  email        String    @unique
-  passwordHash String
-  role         String    @default("SUPER_ADMIN")
-  createdAt    DateTime  @default(now())
-  sessions     Session[]
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  name               String    @default("")
+  passwordHash       String
+  roleId             String
+  active             Boolean   @default(true) // false = deactivated: cannot sign in, sessions removed
+  mustChangePassword Boolean   @default(false) // set when the Super admin sets a temporary password
+  lastLoginAt        DateTime?
+  createdById        String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  role               Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  sessions           Session[]
+
+  @@index([roleId])
+}
+
+// A set of permissions ("media.approve", ...; catalog in src/lib/permissions.ts).
+// key "super_admin" always has every permission and cannot be changed or deleted.
+model Role {
+  id          String   @id @default(cuid())
+  key         String   @unique // stable slug, e.g. "reviewer"
+  name        String   @unique
+  description String   @default("")
+  permissions String[] @default([])
+  system      Boolean  @default(false) // a default role: can be edited (except super_admin) but not deleted
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  users       User[]
 }
 
 model Session {

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { Asset, Paged } from "@/lib/types";
 import { useAssetActions, useMakingPoll } from "@/lib/media";
 import { Alert } from "./ui";
@@ -26,6 +27,7 @@ export default function MediaLibrary({ kind, storeId, productId, refresh }: { ki
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
   const qc = useQueryClient();
+  const canApprove = useCan()("media.approve");
   useEffect(() => setPage(1), [scope, status, productId, storeId]);
 
   const p = new URLSearchParams({ kind, page: String(page), pageSize: "12" });
@@ -69,8 +71,8 @@ export default function MediaLibrary({ kind, storeId, productId, refresh }: { ki
               <li key={a.id} className="card space-y-1 p-2.5">
                 <MediaCard a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => setOpenId(x.id)} className="w-full">
                   <CardButton onClick={() => setOpenId(a.id)}>Open</CardButton>
-                  {a.status === "PENDING" && <CardButton disabled={!!act.busy} onClick={() => act.approve(a)}>Approve</CardButton>}
-                  {a.status === "PENDING" && <CardButton disabled={!!act.busy} onClick={() => act.reject(a)}>Reject</CardButton>}
+                  {canApprove && a.status === "PENDING" && <CardButton disabled={!!act.busy} onClick={() => act.approve(a)}>Approve</CardButton>}
+                  {canApprove && a.status === "PENDING" && <CardButton disabled={!!act.busy} onClick={() => act.reject(a)}>Reject</CardButton>}
                 </MediaCard>
                 {a.title && <p className="truncate text-sm font-medium">{a.title}</p>}
                 <p className="truncate text-xs text-slate-500">{a.product?.title}</p>

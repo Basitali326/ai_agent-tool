@@ -12,6 +12,7 @@ import { imageModelName, videoModelName } from "../lib/mediaAi.js";
 import { claimKeyword, keywordTaken, needPrompt } from "../lib/needs.js";
 import { advance, enqueue, type JobInput } from "../lib/jobs.js";
 import { giveBackQuota, quotaToday, takeQuota } from "../lib/quota.js";
+import { can } from "../lib/permissions.js";
 
 export const generate = Router();
 
@@ -96,7 +97,7 @@ async function start(req: Request, s: Start) {
   }
 }
 
-generate.post("/image", ah(async (req, res) => {
+generate.post("/image", can("media.generate"), ah(async (req, res) => {
   const b = imageBody.parse(req.body);
   const asset = await start(req, {
     kind: "IMAGE", storeId: b.storeId, productId: b.productId, needId: b.needId, notes: b.prompt, fullPrompt: b.exactPrompt, title: b.title,
@@ -105,7 +106,7 @@ generate.post("/image", ah(async (req, res) => {
   res.status(202).json(asset);
 }));
 
-generate.post("/video", ah(async (req, res) => {
+generate.post("/video", can("media.generate"), ah(async (req, res) => {
   const b = videoBody.parse(req.body);
   const asset = await start(req, {
     kind: "VIDEO", storeId: b.storeId, productId: b.productId, needId: b.needId, notes: b.prompt, fullPrompt: b.exactPrompt, title: b.title,
@@ -120,7 +121,7 @@ generate.post("/video", ah(async (req, res) => {
  * image with `edit: false`, starts again from the product photo. The old version stays; the new
  * one has its own keyword, so the same per-need rules and daily cap apply.
  */
-generate.post("/:id/regenerate", ah(async (req, res) => {
+generate.post("/:id/regenerate", can("media.generate"), ah(async (req, res) => {
   const b = z
     .object({ prompt: z.string().trim().min(3).max(4000).optional(), edit: z.boolean().default(true) })
     .parse(req.body ?? {});
@@ -143,18 +144,18 @@ generate.post("/:id/regenerate", ah(async (req, res) => {
 }));
 
 /** Polled by the portal: the current state of up to 50 items, moving each one forward. */
-generate.post("/status", ah(async (req, res) => {
+generate.post("/status", can("media.view", "content.view"), ah(async (req, res) => {
   const { ids } = z.object({ ids: z.array(z.string().max(40)).max(50) }).parse(req.body);
   const items = await Promise.all(ids.map((id) => advance(id).catch(() => null)));
   res.json(items.filter(Boolean));
 }));
 
 /** One item's state (older pages call this for videos). */
-generate.post("/video/:id/refresh", ah(async (req, res) => {
+generate.post("/video/:id/refresh", can("media.view", "content.view"), ah(async (req, res) => {
   const a = await advance(String(req.params.id));
   if (!a) throw new HttpError(404, "Item not found");
   res.json(a);
 }));
 
 /** Today's generations and uploads against the daily caps. */
-generate.get("/quota", ah(async (req, res) => res.json(await quotaToday(req.user!.id))));
+generate.get("/quota", can("media.view", "content.view"), ah(async (req, res) => res.json(await quotaToday(req.user!.id))));

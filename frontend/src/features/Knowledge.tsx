@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Pagination from "@/components/Pagination";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { KnowledgeDoc, Store, SyncAll } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -20,6 +21,7 @@ const toBase64 = (file: File) =>
   });
 
 export default function Knowledge() {
+  const can = useCan();
   const confirm = useConfirm();
   const stores = useLoad(useCallback(() => api<Store[]>("/stores"), []));
   const [storeId, setStoreId] = useState("");
@@ -126,6 +128,7 @@ export default function Knowledge() {
       <Alert msg={error || stores.error} />
       <Alert msg={notice} tone="ok" />
 
+      {can("knowledge.create") && (
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <section className="card space-y-3">
           <h2 className="font-medium">From Shopify</h2>
@@ -148,6 +151,7 @@ export default function Knowledge() {
           <button className="btn-primary" disabled={!!busy}>{busy === "paste" ? "Saving…" : "Add"}</button>
         </form>
       </div>
+      )}
 
       {!data ? (
         <PageSkeleton />
@@ -157,9 +161,11 @@ export default function Knowledge() {
             <p className="text-sm text-slate-500">
               {data.total} documents · {data.cachedAnswers} saved answers
             </p>
-            <button className="btn-ghost" onClick={clearCache} disabled={!!busy || !data.cachedAnswers}>
-              {busy === "cache" ? "Clearing…" : "Clear saved answers"}
-            </button>
+            {can("knowledge.delete") && (
+              <button className="btn-ghost" onClick={clearCache} disabled={!!busy || !data.cachedAnswers}>
+                {busy === "cache" ? "Clearing…" : "Clear saved answers"}
+              </button>
+            )}
           </div>
           {data.docs.length === 0 ? (
             <p className="text-sm text-slate-600">Nothing yet. Sync from Shopify or upload a file.</p>
@@ -180,7 +186,7 @@ export default function Knowledge() {
                       <button className="btn-ghost" onClick={() => setOpenId(openId === d.id ? "" : d.id)} aria-expanded={openId === d.id}>
                         {openId === d.id ? "Hide" : "View"}
                       </button>
-                      <button className="btn-ghost !text-red-700" onClick={() => remove(d)} disabled={!!busy}>Remove</button>
+                      {can("knowledge.delete") && <button className="btn-ghost !text-red-700" onClick={() => remove(d)} disabled={!!busy}>Remove</button>}
                     </div>
                   </div>
                   {openId === d.id && <Sections id={d.id} />}

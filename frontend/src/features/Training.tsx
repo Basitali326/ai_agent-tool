@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import { Alert, Badge, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
 import Pagination from "@/components/Pagination";
 import type { Paged } from "@/lib/types";
@@ -9,6 +10,7 @@ type Example = { id: string; question: string; answer: string };
 type Job = { id: string; openaiJobId: string; baseModel: string; status: string; fineTunedModel: string | null; exampleCount: number; error: string | null; active: boolean; createdAt: string };
 
 export default function Training() {
+  const can = useCan();
   const [exPage, setExPage] = useState(1);
   const [jobPage, setJobPage] = useState(1);
   const examples = useLoad(useCallback(() => api<Paged<Example>>(`/training/examples?page=${exPage}&pageSize=20`), [exPage]));
@@ -43,6 +45,7 @@ export default function Training() {
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card space-y-4">
           <h2 className="font-semibold">Training examples ({examples.data.total})</h2>
+          {can("training.edit") && (
           <form
             className="space-y-3"
             onSubmit={(e) => {
@@ -65,6 +68,7 @@ export default function Training() {
             </div>
             <button className="btn-primary" disabled={busy === "add"}>Add example</button>
           </form>
+          )}
           <ul className="max-h-96 divide-y overflow-y-auto">
             {examples.data.items.map((ex) => (
               <li key={ex.id} className="flex items-start justify-between gap-3 py-3">
@@ -72,6 +76,7 @@ export default function Training() {
                   <p className="font-medium">{ex.question}</p>
                   <p className="text-slate-600">{ex.answer}</p>
                 </div>
+                {can("training.edit") && (
                 <button
                   className="btn-ghost px-2 py-1 text-xs"
                   aria-label={`Delete example: ${ex.question}`}
@@ -79,6 +84,7 @@ export default function Training() {
                 >
                   Delete
                 </button>
+                )}
               </li>
             ))}
           </ul>
@@ -89,6 +95,7 @@ export default function Training() {
           <div className="card space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-semibold">Fine-tuning jobs</h2>
+              {can("training.run") && (
               <button
                 className="btn-primary"
                 disabled={busy === "train" || examples.data.total < 10}
@@ -96,6 +103,7 @@ export default function Training() {
               >
                 {busy === "train" ? "Starting…" : "Start training"}
               </button>
+              )}
             </div>
             {jobs.data.total === 0 && <p className="text-sm text-slate-500">No jobs yet.</p>}
             {jobs.data.items.map((j) => (
@@ -107,17 +115,20 @@ export default function Training() {
                 <p className="mt-2 font-mono text-xs">{j.fineTunedModel ?? j.openaiJobId}</p>
                 <p className="text-xs text-slate-500">{j.exampleCount} examples · {j.baseModel} · {new Date(j.createdAt).toLocaleString()}</p>
                 {j.error && <p className="text-xs text-red-700">{j.error}</p>}
+                {can("training.run") && (
                 <div className="mt-2 flex gap-2">
                   <button className="btn-ghost px-2 py-1 text-xs" onClick={() => run(`r${j.id}`, async () => { await api(`/training/jobs/${j.id}/refresh`, { method: "POST" }); await jobs.reload(); })}>Refresh status</button>
                   {j.fineTunedModel && !j.active && (
                     <button className="btn-primary px-2 py-1 text-xs" onClick={() => run(`a${j.id}`, async () => { await api(`/training/jobs/${j.id}/activate`, { method: "POST" }); await jobs.reload(); return "Model activated."; })}>Activate</button>
                   )}
                 </div>
+                )}
               </div>
             ))}
             <Pagination page={jobs.data.page} pageSize={jobs.data.pageSize} total={jobs.data.total} onPage={setJobPage} />
           </div>
 
+          {can("training.run") && (
           <form
             className="card space-y-3"
             onSubmit={(e) => {
@@ -131,6 +142,7 @@ export default function Training() {
             <button className="btn-ghost" disabled={busy === "test"}>{busy === "test" ? "Thinking…" : "Ask"}</button>
             {reply && <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm">{reply}</p>}
           </form>
+          )}
         </section>
       </div>
     </>

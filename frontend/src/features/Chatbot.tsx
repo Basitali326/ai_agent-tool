@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { Chatbot as Bot, ChatMsg, Design, Product, Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
 import ChatWindow from "@/components/ChatWindow";
@@ -10,6 +11,7 @@ import QuestionsEditor from "@/components/QuestionsEditor";
 import { useConfirm } from "@/components/ConfirmDialog";
 
 export default function Chatbot() {
+  const can = useCan();
   const confirm = useConfirm();
   const stores = useLoad(useCallback(() => api<Store[]>("/stores"), []));
   const [storeId, setStoreId] = useState("");
@@ -126,8 +128,14 @@ export default function Chatbot() {
                 </div>
               </details>
               <div className="sticky bottom-0 -mx-5 -mb-5 flex items-center gap-3 rounded-b-xl border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur">
-                <button className="btn-primary" disabled={saving}>{saving ? "Saving…" : "Save settings"}</button>
-                <span className="text-xs text-slate-500">Design changes show on the store within a few minutes of saving.</span>
+                {can("chatbot.edit") ? (
+                  <>
+                    <button className="btn-primary" disabled={saving}>{saving ? "Saving…" : "Save settings"}</button>
+                    <span className="text-xs text-slate-500">Design changes show on the store within a few minutes of saving.</span>
+                  </>
+                ) : (
+                  <span className="text-xs text-slate-500">View only: your role can&apos;t change chatbot settings.</span>
+                )}
               </div>
             </form>
 
@@ -147,7 +155,7 @@ export default function Chatbot() {
                 <button type="button" className="btn-ghost" onClick={() => navigator.clipboard.writeText(snippet).then(() => setMsg({ text: "Copied", ok: true }))}>
                   Copy code
                 </button>
-                <button type="button" className="btn-ghost" onClick={rotate}>New key</button>
+                {can("chatbot.edit") && <button type="button" className="btn-ghost" onClick={rotate}>New key</button>}
               </div>
               {bot.widgetSrc.includes("localhost") && (
                 <p className="text-xs text-amber-700">
@@ -187,6 +195,7 @@ export default function Chatbot() {
 }
 
 function Preview({ bot, products }: { bot: Bot; products: Product[] }) {
+  const canTest = useCan()("chatbot.test");
   const [productId, setProductId] = useState("");
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [conversationId, setConversationId] = useState<string>();
@@ -247,12 +256,13 @@ function Preview({ bot, products }: { bot: Bot; products: Product[] }) {
             <input
               aria-label="Message"
               className="flex-1 px-3 py-3 text-sm outline-none"
-              placeholder="Ask like a shopper would"
+              placeholder={canTest ? "Ask like a shopper would" : "Your role can't test the chat"}
+              disabled={!canTest}
               maxLength={1000}
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
-            <button className="px-4 text-sm font-semibold" style={{ color: bot.color }} disabled={typing}>Send</button>
+            <button className="px-4 text-sm font-semibold" style={{ color: bot.color }} disabled={typing || !canTest}>Send</button>
           </form>
         }
       />

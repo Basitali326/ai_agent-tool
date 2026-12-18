@@ -8,13 +8,14 @@ import { env } from "../lib/env.js";
 import { ah, HttpError } from "../lib/http.js";
 import { openai } from "../lib/openai.js";
 import { BASE_SYSTEM } from "../lib/chat.js";
+import { can } from "../lib/permissions.js";
 
 export const training = Router();
 
 const SYSTEM = BASE_SYSTEM;
 const MIN_EXAMPLES = 10; // OpenAI requires at least 10 examples
 
-training.get("/examples", ah(async (req, res) => {
+training.get("/examples", can("training.view"), ah(async (req, res) => {
   const p = pageQuery.parse(req.query);
   const [items, total] = await Promise.all([
     db.trainingExample.findMany({ orderBy: { createdAt: "desc" }, ...skipTake(p) }),
@@ -23,17 +24,17 @@ training.get("/examples", ah(async (req, res) => {
   res.json(paged(items, total, p));
 }));
 
-training.post("/examples", ah(async (req, res) => {
+training.post("/examples", can("training.edit"), ah(async (req, res) => {
   const b = z.object({ question: z.string().trim().min(2), answer: z.string().trim().min(2) }).parse(req.body);
   res.status(201).json(await db.trainingExample.create({ data: b }));
 }));
 
-training.delete("/examples/:id", ah(async (req, res) => {
+training.delete("/examples/:id", can("training.edit"), ah(async (req, res) => {
   await db.trainingExample.delete({ where: { id: String(req.params.id) } });
   res.json({ ok: true });
 }));
 
-training.get("/jobs", ah(async (req, res) => {
+training.get("/jobs", can("training.view"), ah(async (req, res) => {
   const p = pageQuery.parse(req.query);
   const [items, total] = await Promise.all([
     db.fineTuneJob.findMany({ orderBy: { createdAt: "desc" }, ...skipTake(p) }),
@@ -42,7 +43,7 @@ training.get("/jobs", ah(async (req, res) => {
   res.json(paged(items, total, p));
 }));
 
-training.post("/jobs", ah(async (_req, res) => {
+training.post("/jobs", can("training.run"), ah(async (_req, res) => {
   const examples = await db.trainingExample.findMany();
   if (examples.length < MIN_EXAMPLES) throw new HttpError(400, `Add at least ${MIN_EXAMPLES} examples (you have ${examples.length})`);
   const jsonl = examples
@@ -66,7 +67,7 @@ training.post("/jobs", ah(async (_req, res) => {
   );
 }));
 
-training.post("/jobs/:id/refresh", ah(async (req, res) => {
+training.post("/jobs/:id/refresh", can("training.run"), ah(async (req, res) => {
   const j = await db.fineTuneJob.findUnique({ where: { id: String(req.params.id) } });
   if (!j) throw new HttpError(404, "Job not found");
   const job = await openai().fineTuning.jobs.retrieve(j.openaiJobId);
@@ -78,7 +79,7 @@ training.post("/jobs/:id/refresh", ah(async (req, res) => {
   );
 }));
 
-training.post("/jobs/:id/activate", ah(async (req, res) => {
+training.post("/jobs/:id/activate", can("training.run"), ah(async (req, res) => {
   const j = await db.fineTuneJob.findUnique({ where: { id: String(req.params.id) } });
   if (!j?.fineTunedModel) throw new HttpError(409, "Job has no finished model yet");
   await db.$transaction([
@@ -89,7 +90,7 @@ training.post("/jobs/:id/activate", ah(async (req, res) => {
 }));
 
 /** Try the active fine-tuned model before using it anywhere. */
-training.post("/test", ah(async (req, res) => {
+training.post("/test", can("training.run"), ah(async (req, res) => {
   const { message } = z.object({ message: z.string().trim().min(1).max(2000) }).parse(req.body);
   const active = await db.fineTuneJob.findFirst({ where: { active: true } });
   if (!active?.fineTunedModel) throw new HttpError(409, "No active model; activate a finished job first");

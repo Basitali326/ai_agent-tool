@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { ChatMsg, Paged, Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, ReactionSummary, useLoad } from "@/components/ui";
 import ChatWindow from "@/components/ChatWindow";
@@ -15,6 +16,7 @@ type Detail = {
 };
 
 export default function Conversations() {
+  const can = useCan();
   const confirm = useConfirm();
   const stores = useLoad(useCallback(() => api<Store[]>("/stores"), []));
   const [storeId, setStoreId] = useState("");
@@ -128,7 +130,7 @@ export default function Conversations() {
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>{detail.store.name}{detail.productTitle ? ` · viewing ${detail.productTitle}` : ""}</span>
-                <button className="text-red-600 hover:underline" onClick={remove}>Delete</button>
+                {can("conversations.delete") && <button className="text-red-600 hover:underline" onClick={remove}>Delete</button>}
               </div>
               <ChatWindow
                 name={detail.store.name}
@@ -138,9 +140,13 @@ export default function Conversations() {
                 renderActions={(m) => (
                   <div className="mb-2 flex flex-wrap items-center gap-1 text-xs">
                     <ReactionSummary r={m.reactions} />
+                    {can("conversations.edit") && (
+                    <>
                     <button aria-label="Good reply" onClick={() => rate(m, 1)} className={`rounded px-2 py-0.5 ${m.rating === 1 ? "bg-emerald-100 text-emerald-800" : "text-slate-500 hover:bg-slate-200"}`}>Good</button>
                     <button aria-label="Bad reply" onClick={() => rate(m, -1)} className={`rounded px-2 py-0.5 ${m.rating === -1 ? "bg-red-100 text-red-800" : "text-slate-500 hover:bg-slate-200"}`}>Bad</button>
                     <button onClick={() => toTraining(m)} className="rounded px-2 py-0.5 text-slate-500 hover:bg-slate-200">Add to training</button>
+                    </>
+                    )}
                     <span className="sr-only">Good and Bad are your own ratings; emoji are the shopper&apos;s.</span>
                   </div>
                 )}

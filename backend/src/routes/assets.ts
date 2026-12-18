@@ -9,6 +9,7 @@ import { publishMedia, unpublishMedia } from "../lib/shopify.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
 import { ensureMain, setMain } from "../lib/needs.js";
 import { contentChanged } from "../lib/jobs.js";
+import { can } from "../lib/permissions.js";
 
 export const assets = Router();
 
@@ -29,7 +30,7 @@ export async function reactionCounts(where: { assetId?: { in: string[] }; messag
   return out;
 }
 
-assets.get("/", ah(async (req, res) => {
+assets.get("/", can("media.view", "products.view", "content.view"), ah(async (req, res) => {
   const q = z
     .object({
       kind: z.enum(["IMAGE", "VIDEO"]).optional(),
@@ -63,7 +64,7 @@ async function get(id: string) {
   return a;
 }
 
-assets.get("/:id/file", ah(async (req, res) => {
+assets.get("/:id/file", can("media.view", "products.view", "content.view"), ah(async (req, res) => {
   const a = await get(String(req.params.id));
   if (!a.filePath) throw new HttpError(404, "No file yet");
   // An item's file never changes (a new take is a new item), so the browser may keep it.
@@ -85,7 +86,7 @@ async function changed(id: string) {
   return db.asset.findUniqueOrThrow({ where: { id }, include });
 }
 
-assets.post("/:id/approve", ah(async (req, res) => {
+assets.post("/:id/approve", can("media.approve"), ah(async (req, res) => {
   const { note, main } = reviewBody.parse(req.body ?? {});
   const a = await get(String(req.params.id));
   if (a.status !== "PENDING" && a.status !== "REJECTED") throw new HttpError(409, `Cannot approve a ${a.status} asset`);
@@ -111,7 +112,7 @@ assets.post("/:id/approve", ah(async (req, res) => {
   res.json(await changed(a.id));
 }));
 
-assets.post("/:id/reject", ah(async (req, res) => {
+assets.post("/:id/reject", can("media.approve"), ah(async (req, res) => {
   const { note } = reviewBody.parse(req.body ?? {});
   const a = await get(String(req.params.id));
   if (a.status !== "PENDING") throw new HttpError(409, `Cannot reject a ${a.status} asset`);
@@ -120,13 +121,13 @@ assets.post("/:id/reject", ah(async (req, res) => {
 }));
 
 /** Makes an approved need item the main one Noor shows for its need. */
-assets.post("/:id/main", ah(async (req, res) => {
+assets.post("/:id/main", can("media.approve"), ah(async (req, res) => {
   await setMain(String(req.params.id));
   res.json(await changed(String(req.params.id)));
 }));
 
 /** Takes an approved item back to review (and off the Shopify gallery if it is there). */
-assets.post("/:id/unpublish", ah(async (req, res) => {
+assets.post("/:id/unpublish", can("media.approve"), ah(async (req, res) => {
   const a = await get(String(req.params.id));
   if (a.status !== "APPROVED") throw new HttpError(409, "Asset is not approved");
   if (a.shopifyMediaId) await unpublishMedia(a.storeId, a.shopifyMediaId);
@@ -136,7 +137,7 @@ assets.post("/:id/unpublish", ah(async (req, res) => {
 }));
 
 /** Edits the chat card title, the saved prompt (used by the next regenerate) and the review note. */
-assets.patch("/:id", ah(async (req, res) => {
+assets.patch("/:id", can("media.edit"), ah(async (req, res) => {
   const b = z
     .object({ title: z.string().trim().max(80), prompt: z.string().trim().min(3).max(4000), reviewNote: z.string().trim().max(1000) })
     .partial()
@@ -151,7 +152,7 @@ assets.patch("/:id", ah(async (req, res) => {
  * (never on Shopify) can be deleted directly, and the next approved one becomes main.
  * The file stays in the Library, unlinked.
  */
-assets.delete("/:id", ah(async (req, res) => {
+assets.delete("/:id", can("media.delete"), ah(async (req, res) => {
   const a = await get(String(req.params.id));
   if (a.shopifyMediaId) throw new HttpError(409, "Unpublish it from Shopify before deleting");
   if (a.status === "QUEUED" || a.status === "GENERATING") throw new HttpError(409, "Wait until it finishes generating");

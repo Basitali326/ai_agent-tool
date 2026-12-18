@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { LibrarySummary, MediaFile, MediaKind, Paged } from "@/lib/types";
 import { Alert, PageHeader, useDebounced } from "@/components/ui";
 import Pagination from "@/components/Pagination";
@@ -55,6 +56,8 @@ function Thumb({ f, big = false }: { f: MediaFile; big?: boolean }) {
 }
 
 export default function Library() {
+  const can = useCan();
+  const canUpload = can("library.upload");
   const [summary, setSummary] = useState<LibrarySummary | null>(null);
   const [data, setData] = useState<Paged<MediaFile> | null>(null);
   const [kind, setKind] = useState<MediaKind | "">("");
@@ -190,14 +193,17 @@ export default function Library() {
         title="Library"
         sub="Every image, video and file in the portal. AI images and videos and Content uploads are saved here automatically."
       >
-        <div className="flex shrink-0 gap-2">
-          <button className="btn-ghost" disabled={importing} onClick={importShopify}>{importing ? "Importing…" : "Import from Shopify"}</button>
-          <button className="btn-primary" onClick={() => fileRef.current?.click()}>Upload files</button>
-        </div>
+        {canUpload && (
+          <div className="flex shrink-0 gap-2">
+            <button className="btn-ghost" disabled={importing} onClick={importShopify}>{importing ? "Importing…" : "Import from Shopify"}</button>
+            <button className="btn-primary" onClick={() => fileRef.current?.click()}>Upload files</button>
+          </div>
+        )}
       </PageHeader>
       <Alert msg={error} />
       <Alert msg={notice} tone="ok" />
 
+      {canUpload && (
       <div
         className={`card mb-6 border-2 border-dashed transition-colors ${drag ? "border-brand bg-pink-50/40" : "border-slate-200"}`}
         onDragOver={(e) => {
@@ -242,6 +248,7 @@ export default function Library() {
           </ul>
         )}
       </div>
+      )}
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div role="tablist" aria-label="File type" className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-1">
@@ -404,6 +411,8 @@ function FileDetails({
   onDeleted: () => void;
 }) {
   const confirm = useConfirm();
+  const can = useCan();
+  const canEdit = can("library.edit");
   const [name, setName] = useState(file.name);
   const [alt, setAlt] = useState(file.alt);
   const [folder, setFolder] = useState(file.folder);
@@ -474,21 +483,21 @@ function FileDetails({
           </div>
           <div>
             <label htmlFor="fd-name" className="label">Name</label>
-            <input id="fd-name" className="input" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
+            <input id="fd-name" className="input" readOnly={!canEdit} required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div>
             <label htmlFor="fd-alt" className="label">Alt text / description</label>
-            <textarea id="fd-alt" rows={2} className="input" maxLength={500} value={alt} onChange={(e) => setAlt(e.target.value)} />
+            <textarea id="fd-alt" rows={2} className="input" readOnly={!canEdit} maxLength={500} value={alt} onChange={(e) => setAlt(e.target.value)} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="fd-folder" className="label">Folder</label>
-              <input id="fd-folder" className="input" list="fd-folders" maxLength={80} placeholder="No folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
+              <input id="fd-folder" className="input" readOnly={!canEdit} list="fd-folders" maxLength={80} placeholder="No folder" value={folder} onChange={(e) => setFolder(e.target.value)} />
               <datalist id="fd-folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
             </div>
             <div>
               <label htmlFor="fd-tags" className="label">Tags</label>
-              <input id="fd-tags" className="input" placeholder="comma separated" value={tags} onChange={(e) => setTags(e.target.value)} />
+              <input id="fd-tags" className="input" readOnly={!canEdit} placeholder="comma separated" value={tags} onChange={(e) => setTags(e.target.value)} />
             </div>
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-slate-600">
@@ -504,12 +513,14 @@ function FileDetails({
           {file.assetId && <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Used in Content{file.product ? ` for ${file.product.title}` : ""}. Delete it there to remove the file.</p>}
           {msg.text && <p role="status" className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</p>}
           <div className="mt-auto flex flex-wrap gap-2 pt-2">
-            <button className="btn-primary" disabled={!dirty || !!busy}>{busy === "save" ? "Saving…" : "Save"}</button>
+            {canEdit && <button className="btn-primary" disabled={!dirty || !!busy}>{busy === "save" ? "Saving…" : "Save"}</button>}
             <button type="button" className="btn-ghost" onClick={copyLink}>Copy link</button>
             <a className="btn-ghost" href={fileUrl(file, true)}>Download</a>
-            <button type="button" className="btn-ghost ml-auto text-red-700" disabled={!!file.assetId || !!busy} onClick={remove}>
-              {busy === "delete" ? "Deleting…" : "Delete"}
-            </button>
+            {can("library.delete") && (
+              <button type="button" className="btn-ghost ml-auto text-red-700" disabled={!!file.assetId || !!busy} onClick={remove}>
+                {busy === "delete" ? "Deleting…" : "Delete"}
+              </button>
+            )}
           </div>
         </form>
       </div>

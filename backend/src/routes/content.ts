@@ -8,11 +8,12 @@ import { activeNeeds, claimKeyword, keywordTaken, MEDIA_PER_NEED, needPrompt } f
 import { cached } from "../lib/cache.js";
 import { contentChanged } from "../lib/jobs.js";
 import { takeQuota } from "../lib/quota.js";
+import { can } from "../lib/permissions.js";
 
 export const content = Router();
 
 /** Synced products of a store with search, and how many need media each one has. */
-content.get("/products", ah(async (req, res) => {
+content.get("/products", can("content.view"), ah(async (req, res) => {
   const q = z.object({ storeId: z.string(), q: z.string().trim().max(100).optional() }).and(pageQuery).parse(req.query);
   const where = {
     storeId: q.storeId,
@@ -45,7 +46,7 @@ const byShowOrder = <T extends { isMain: boolean; status: string; createdAt: Dat
   Number(b.isMain) - Number(a.isMain) || (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9) || b.createdAt.getTime() - a.createdAt.getTime();
 
 /** A product by its Shopify handle (the URL slug), its needs with their media, and media without a need. */
-content.get("/products/:handle", ah(async (req, res) => {
+content.get("/products/:handle", can("content.view"), ah(async (req, res) => {
   const { storeId } = z.object({ storeId: z.string().optional() }).parse(req.query);
   const product = await db.product.findFirst({
     where: { handle: String(req.params.handle), ...(storeId ? { storeId } : {}) },
@@ -75,7 +76,7 @@ content.get("/products/:handle", ah(async (req, res) => {
 }));
 
 /** Library-first: uses an image or video already in the Library for this product (and need). No new file is made. */
-content.post("/from-library", ah(async (req, res) => {
+content.post("/from-library", can("media.upload"), ah(async (req, res) => {
   const b = z
     .object({ mediaFileId: z.string(), productId: z.string(), needId: z.string().optional(), title: z.string().trim().max(80).default("") })
     .parse(req.body);

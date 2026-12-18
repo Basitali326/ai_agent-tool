@@ -4,10 +4,11 @@ import { z } from "zod";
 import { db } from "../lib/db.js";
 import { ah } from "../lib/http.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
+import { can } from "../lib/permissions.js";
 
 export const feedback = Router();
 
-feedback.get("/", ah(async (req, res) => {
+feedback.get("/", can("feedback.view"), ah(async (req, res) => {
   const q = z
     .object({
       storeId: z.string().optional(),

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Asset } from "@/lib/types";
 import { fileUrl, isMaking, noun, type AssetActions } from "@/lib/media";
+import { useCan } from "@/lib/useAuth";
 import StatusBadge from "./StatusBadge";
 
 export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act: AssetActions; onClose: () => void }) {
@@ -19,11 +20,14 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
   // Follow outside updates (polling) of the same item.
   useEffect(() => setA(asset), [asset]);
 
+  const can = useCan();
+  const canEdit = can("media.edit");
+  const canApprove = can("media.approve");
   const busy = act.busy === a.id;
   const edited = title !== a.title || prompt !== a.prompt || note !== (a.reviewNote ?? "");
   const ai = a.source === "AI";
   // Images (AI or uploaded) are edited into a new version; videos are made again from the prompt.
-  const canRemake = a.kind === "IMAGE" ? !!a.filePath : ai;
+  const canRemake = can("media.generate") && (a.kind === "IMAGE" ? !!a.filePath : ai);
   const keep = (out: Asset | null) => out && setA((cur) => ({ ...cur, ...out }));
   const saveEdits = async () => keep(await act.save(a, { title, prompt, reviewNote: note }));
 
@@ -64,11 +68,11 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
           <div className="flex-1 space-y-4 p-4">
             <div>
               <label htmlFor="mp-title" className="label">Title shown in the chat</label>
-              <input id="mp-title" className="input" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
+              <input id="mp-title" className="input" maxLength={80} readOnly={!canEdit} value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <div>
               <label htmlFor="mp-prompt" className="label">{ai ? "Prompt" : "Prompt for a new version"}</label>
-              <textarea id="mp-prompt" rows={6} className="input text-sm" maxLength={4000} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+              <textarea id="mp-prompt" rows={6} className="input text-sm" maxLength={4000} readOnly={!canEdit && !canRemake} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
               {canRemake && (
                 <button className="btn-ghost mt-2 w-full" disabled={busy || prompt.trim().length < 3} onClick={() => act.regenerate(a, prompt.trim())}>
                   ↻ Make a new version{prompt !== a.prompt ? " with this prompt" : ""}
@@ -77,7 +81,7 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
             </div>
             <div>
               <label htmlFor="mp-note" className="label">Review note</label>
-              <textarea id="mp-note" rows={2} className="input text-sm" maxLength={1000} placeholder="What is good or wrong with it" value={note} onChange={(e) => setNote(e.target.value)} />
+              <textarea id="mp-note" rows={2} className="input text-sm" maxLength={1000} placeholder="What is good or wrong with it" readOnly={!canEdit && !canApprove} value={note} onChange={(e) => setNote(e.target.value)} />
             </div>
             {a.error && !isMaking(a) && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700">{a.error}</p>}
             {act.message.text && (
@@ -88,22 +92,22 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
           </div>
 
           <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-slate-100 bg-white p-4">
-            {(a.status === "PENDING" || a.status === "REJECTED") && (
+            {canApprove && (a.status === "PENDING" || a.status === "REJECTED") && (
               <button className="btn-primary flex-1" disabled={busy} onClick={async () => keep(await act.approve(a, note))}>
                 {a.status === "REJECTED" ? "Approve anyway" : "Approve"}
               </button>
             )}
-            {a.status === "PENDING" && (
+            {canApprove && a.status === "PENDING" && (
               <button className="btn-ghost flex-1" disabled={busy} onClick={async () => keep(await act.reject(a, note))}>Reject</button>
             )}
-            {a.status === "APPROVED" && a.needId && !a.isMain && (
+            {canApprove && a.status === "APPROVED" && a.needId && !a.isMain && (
               <button className="btn-primary flex-1" disabled={busy} onClick={async () => keep(await act.makeMain(a))}>★ Make main</button>
             )}
-            {a.status === "APPROVED" && (
+            {canApprove && a.status === "APPROVED" && (
               <button className="btn-ghost" disabled={busy} onClick={async () => keep(await act.unpublish(a))}>Unpublish</button>
             )}
-            {edited && <button className="btn-ghost" disabled={busy} onClick={saveEdits}>Save changes</button>}
-            {!isMaking(a) && !a.shopifyMediaId && (
+            {edited && canEdit && <button className="btn-ghost" disabled={busy} onClick={saveEdits}>Save changes</button>}
+            {can("media.delete") && !isMaking(a) && !a.shopifyMediaId && (
               <button
                 className="btn-ghost text-red-700"
                 disabled={busy}

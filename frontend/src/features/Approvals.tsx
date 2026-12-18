@@ -5,6 +5,7 @@ import { useCallback, useState } from "react";
 import dynamic from "next/dynamic";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { Asset, Paged } from "@/lib/types";
 import { useAssetActions, useMakingPoll } from "@/lib/media";
 import { Alert, PageHeader, PageSkeleton, ReactionSummary } from "@/components/ui";
@@ -27,6 +28,7 @@ export default function Approvals() {
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
   const qc = useQueryClient();
+  const canApprove = useCan()("media.approve");
   const q = new URLSearchParams({ status: tab, page: String(page), pageSize: String(PAGE_SIZE), ...(kind && { kind }) }).toString();
   const { data, error } = useQuery({
     queryKey: ["assets", q],
@@ -63,7 +65,7 @@ export default function Approvals() {
             {data.items.map((a) => (
               <li key={a.id} className="card space-y-1.5 p-2.5">
                 <MediaCard a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => setOpenId(x.id)} className="w-full">
-                  {a.status === "PENDING" && (
+                  {canApprove && a.status === "PENDING" && (
                     <>
                       <CardButton disabled={!!act.busy} onClick={() => act.approve(a)}>Approve</CardButton>
                       <CardButton disabled={!!act.busy} onClick={() => act.reject(a)}>Reject</CardButton>

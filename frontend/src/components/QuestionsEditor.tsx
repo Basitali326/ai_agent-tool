@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { Question } from "@/lib/types";
 
 const MAX = 8;
 
 /** Tap-to-ask questions for one product, or the store defaults when productId is empty. */
 export default function QuestionsEditor({ storeId, productId, onCount }: { storeId: string; productId?: string; onCount?: (n: number) => void }) {
+  const canEdit = useCan()("chatbot.edit");
   const [items, setItems] = useState<Question[] | null>(null);
   const [text, setText] = useState("");
   const [textAr, setTextAr] = useState("");
@@ -81,16 +83,20 @@ export default function QuestionsEditor({ storeId, productId, onCount }: { store
                 {q.textAr && <p dir="rtl" className="truncate text-xs text-slate-500">{q.textAr}</p>}
               </div>
               <div className="flex shrink-0 gap-1">
+                {canEdit && (
+                <>
                 <button type="button" className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-30" disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`Move "${q.text}" up`}>↑</button>
                 <button type="button" className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-30" disabled={busy || i === items.length - 1} onClick={() => move(i, 1)} aria-label={`Move "${q.text}" down`}>↓</button>
                 <button type="button" className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100" disabled={busy} onClick={() => edit(q)}>Edit</button>
                 <button type="button" className="rounded px-2 py-1 text-xs text-red-700 hover:bg-red-50" disabled={busy} onClick={() => run(() => api(`/questions/${q.id}`, { method: "DELETE" }))}>Remove</button>
+                </>
+                )}
               </div>
             </li>
           ))}
         </ol>
       )}
-      {items && items.length < MAX && (
+      {canEdit && items && items.length < MAX && (
         <form onSubmit={add} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
           <input aria-label="New question in English" className="input" required minLength={2} maxLength={120} placeholder="Can I wear it seated?" value={text} onChange={(e) => setText(e.target.value)} />
           <input aria-label="New question in Arabic (optional)" dir="rtl" className="input" maxLength={120} placeholder="بالعربية (اختياري)" value={textAr} onChange={(e) => setTextAr(e.target.value)} />

@@ -6,13 +6,14 @@ import { db } from "../lib/db.js";
 import { pageQuery, skipTake } from "../lib/paging.js";
 import { ah, HttpError } from "../lib/http.js";
 import { clearCache, htmlToText, newFileId, saveDoc, syncKnowledge } from "../lib/knowledge.js";
+import { can } from "../lib/permissions.js";
 
 export const knowledge = Router();
 
 const storeQ = z.object({ storeId: z.string().min(1) });
 export const MAX_FILE_BYTES = 3 * 1024 * 1024; // Vercel caps request bodies at 4.5 MB
 
-knowledge.get("/", ah(async (req, res) => {
+knowledge.get("/", can("knowledge.view"), ah(async (req, res) => {
   const { storeId, ...p } = storeQ.and(pageQuery).parse(req.query);
   const [docs, total, cached] = await Promise.all([
     db.knowledgeDoc.findMany({
@@ -33,7 +34,7 @@ knowledge.get("/", ah(async (req, res) => {
   });
 }));
 
-knowledge.get("/:id", ah(async (req, res) => {
+knowledge.get("/:id", can("knowledge.view"), ah(async (req, res) => {
   const doc = await db.knowledgeDoc.findUnique({
     where: { id: String(req.params.id) },
     include: { chunks: { select: { id: true, text: true } } },
@@ -42,13 +43,13 @@ knowledge.get("/:id", ah(async (req, res) => {
   res.json(doc);
 }));
 
-knowledge.post("/sync", ah(async (req, res) => {
+knowledge.post("/sync", can("knowledge.create"), ah(async (req, res) => {
   const { storeId } = storeQ.parse(req.body);
   res.json(await syncKnowledge(storeId));
 }));
 
 /** A file (base64) or pasted text becomes one knowledge doc. */
-knowledge.post("/files", ah(async (req, res) => {
+knowledge.post("/files", can("knowledge.create"), ah(async (req, res) => {
   const b = z
     .object({
       storeId: z.string().min(1),
@@ -83,12 +84,12 @@ knowledge.post("/files", ah(async (req, res) => {
   res.status(201).json({ id: r.doc.id, sections: r.chunks });
 }));
 
-knowledge.delete("/cache", ah(async (req, res) => {
+knowledge.delete("/cache", can("knowledge.delete"), ah(async (req, res) => {
   const { storeId } = storeQ.parse(req.query);
   res.json({ deleted: (await clearCache(storeId)).count });
 }));
 
-knowledge.delete("/:id", ah(async (req, res) => {
+knowledge.delete("/:id", can("knowledge.delete"), ah(async (req, res) => {
   const doc = await db.knowledgeDoc.delete({ where: { id: String(req.params.id) } });
   await clearCache(doc.storeId);
   res.json({ ok: true });

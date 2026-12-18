@@ -13,6 +13,7 @@ import { driverName, readStored, removeStored, sendStored } from "../lib/storage
 import { takeQuota } from "../lib/quota.js";
 import { ALLOWED_TYPES, KINDS, MAX_FILE, addToLibrary, cleanFolder, cleanTags, isAllowedType, libraryInclude as include } from "../lib/library.js";
 import { importShopifyMedia } from "../lib/shopifyMedia.js";
+import { can } from "../lib/permissions.js";
 
 export const library = Router();
 
@@ -35,7 +36,7 @@ async function links(m: { storeId?: string; productId?: string }) {
   return { storeId: m.storeId || null, productId: null };
 }
 
-library.get("/mode", (_req, res) => {
+library.get("/mode", can("library.view", "library.upload"), (_req, res) => {
   res.json({
     driver: driverName(),
     blob: driverName() === "blob",
@@ -47,7 +48,7 @@ library.get("/mode", (_req, res) => {
 });
 
 /** Counts per kind, folders and total size, for the filters. */
-library.get("/summary", ah(async (_req, res) => {
+library.get("/summary", can("library.view"), ah(async (_req, res) => {
   const [byKind, byFolder, size] = await Promise.all([
     db.mediaFile.groupBy({ by: ["kind"], _count: { _all: true } }),
     db.mediaFile.groupBy({ by: ["folder"], _count: { _all: true }, orderBy: { folder: "asc" } }),
@@ -62,7 +63,7 @@ library.get("/summary", ah(async (_req, res) => {
   });
 }));
 
-library.get("/", ah(async (req, res) => {
+library.get("/", can("library.view", "media.upload"), ah(async (req, res) => {
   const q = z
     .object({
       q: z.string().trim().max(100).optional(),
@@ -105,7 +106,7 @@ library.get("/", ah(async (req, res) => {
 }));
 
 /** Copies product images and videos from Shopify into the Library (one store, or all). */
-library.post("/import-shopify", ah(async (req, res) => {
+library.post("/import-shopify", can("library.upload"), ah(async (req, res) => {
   const { storeId } = z.object({ storeId: z.string().optional() }).parse(req.body ?? {});
   const stores = await db.store.findMany({ where: storeId ? { id: storeId } : {}, select: { id: true, name: true } });
   if (!stores.length) throw new HttpError(404, "No store to import from");
@@ -129,12 +130,12 @@ async function get(id: string) {
   return f;
 }
 
-library.get("/:id", ah(async (req, res) => {
+library.get("/:id", can("library.view", "media.upload"), ah(async (req, res) => {
   res.json(await get(String(req.params.id)));
 }));
 
 /** Serves the file. ?thumb=1 gives the small preview when there is one; ?download=1 saves it under its name. */
-library.get("/:id/file", ah(async (req, res) => {
+library.get("/:id/file", can("library.view", "media.upload"), ah(async (req, res) => {
   const f = await get(String(req.params.id));
   // A stored file never changes (edits only touch its details), so the browser may keep it.
   if (req.query.thumb === "1" && f.thumbLocation) return sendStored(res, f.thumbLocation, "private, max-age=31536000, immutable", { contentType: "image/webp" });
@@ -146,7 +147,7 @@ library.get("/:id/file", ah(async (req, res) => {
 /** Local driver: raw file body, details in headers and the query string. */
 library.post(
   "/direct",
-  express.raw({ type: () => true, limit: MAX_FILE }),
+  can("library.upload"), express.raw({ type: () => true, limit: MAX_FILE }),
   ah(async (req, res) => {
     const m = meta.parse(req.query);
     const type = String(req.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
@@ -161,7 +162,7 @@ library.post(
 );
 
 /** Bucket mode: issues a client upload token (called by @vercel/blob/client upload()). */
-library.post("/blob", ah(async (req, res) => {
+library.post("/blob", can("library.upload"), ah(async (req, res) => {
   const r = await handleUpload({
     body: req.body as HandleUploadBody,
     request: req,
@@ -175,7 +176,7 @@ library.post("/blob", ah(async (req, res) => {
 }));
 
 /** Bucket mode: checks a file the browser uploaded to incoming/, stores the processed copy, deletes the raw one. */
-library.post("/register", ah(async (req, res) => {
+library.post("/register", can("library.upload"), ah(async (req, res) => {
   const b = meta
     .and(z.object({ url: z.string().url(), name: z.string().min(1).max(200), mimeType: z.string().max(120) }))
     .parse(req.body);
@@ -193,7 +194,7 @@ library.post("/register", ah(async (req, res) => {
   }
 }));
 
-library.patch("/:id", ah(async (req, res) => {
+library.patch("/:id", can("library.edit"), ah(async (req, res) => {
   const b = z
     .object({
       name: z.string().trim().min(1).max(200).optional(),
@@ -220,7 +221,7 @@ library.patch("/:id", ah(async (req, res) => {
  * Deletes a file from the library. Files used by a Content item stay until that item is deleted there
  * (it may be published on Shopify or shown in the chat).
  */
-library.delete("/:id", ah(async (req, res) => {
+library.delete("/:id", can("library.delete"), ah(async (req, res) => {
   const f = await get(String(req.params.id));
   if (f.assetId) throw new HttpError(409, "This file is used in Content. Delete it there first.");
   await db.mediaFile.delete({ where: { id: f.id } });

@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Asset, ContentDetail, NeedMedia } from "@/lib/types";
 import { uploadMode } from "@/lib/upload";
+import { useCan } from "@/lib/useAuth";
 import { isMaking, useAssetActions, useMakingPoll } from "@/lib/media";
 import { filterNeeds, needCategories } from "@/lib/needs";
 import { Alert, PageSkeleton } from "@/components/ui";
@@ -98,7 +99,8 @@ export default function ContentProduct() {
     queryKey: key,
     queryFn: () => api<ContentDetail>(`/content/products/${encodeURIComponent(handle)}${storeId ? `?storeId=${encodeURIComponent(storeId)}` : ""}`),
   });
-  const { data: mode } = useQuery({ queryKey: ["upload-mode"], queryFn: uploadMode, staleTime: Infinity });
+  const canUpload = useCan()("media.upload");
+  const { data: mode } = useQuery({ queryKey: ["upload-mode"], queryFn: uploadMode, staleTime: Infinity, enabled: canUpload });
   const reload = useCallback(() => qc.invalidateQueries({ queryKey: key }), [qc, key]);
 
   const [open, setOpen] = useState<{ needId: string; kind: Kind } | null>(null);

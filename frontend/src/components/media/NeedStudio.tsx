@@ -12,6 +12,7 @@ import { fileUrl, isMaking, useAssetActions, versionOf } from "@/lib/media";
 import LibraryPicker from "@/components/LibraryPicker";
 import StatusBadge from "./StatusBadge";
 import { MediaThumb } from "./MediaCard";
+import { useCan } from "@/lib/useAuth";
 
 type Kind = "IMAGE" | "VIDEO";
 type Base = "version" | "product" | "needImage" | "none";
@@ -113,6 +114,11 @@ export default function NeedStudio({
   const full = live >= perNeed;
   const blocked = making ? `A ${kind === "VIDEO" ? "video" : "image"} is being made. Make the next one when it is done.` : full ? `This need holds ${perNeed} ${kind === "VIDEO" ? "videos" : "images"}. Reject or delete one to make room.` : "";
   const needImage = need.images.find((a) => a.isMain) ?? need.images.find((a) => a.status === "APPROVED");
+  const can = useCan();
+  const canGenerate = can("media.generate");
+  const canUpload = can("media.upload");
+  const canApprove = can("media.approve");
+  const canEdit = can("media.edit");
   const working = !!busy || !!act.busy;
   const notice = act.message.text ? act.message : msg;
 
@@ -290,7 +296,10 @@ export default function NeedStudio({
 
           {/* Right: make a new version, then review the selected one */}
           <aside className="flex min-h-0 min-w-0 flex-col md:overflow-y-auto">
+            {(canGenerate || canUpload) && (
             <div className="space-y-4 p-5">
+              {canGenerate && (
+              <>
               <div>
                 <div className="flex items-baseline justify-between">
                   <label htmlFor="studio-prompt" className="label">Prompt for {nextLabel}</label>
@@ -340,7 +349,10 @@ export default function NeedStudio({
                   {busy === "gen" ? "Queuing…" : `Generate ${nextLabel}`}
                 </button>
               </div>
+              </>
+              )}
 
+              {canUpload && (
               <div className="flex gap-2">
                 <button className="btn-ghost flex-1" disabled={working || !!blocked} onClick={() => fileRef.current?.click()}>
                   {busy.startsWith("up") ? `Uploading ${busy.split("|")[1] ?? ""}%` : "Upload a file"}
@@ -358,10 +370,12 @@ export default function NeedStudio({
                   }}
                 />
               </div>
+              )}
               <p className="text-xs text-slate-500">
                 {blocked || `AI versions use credits and count towards today's limit.${uploadMode ? ` Uploads up to ${maxMb(uploadMode, kind)} MB.` : ""}`}
               </p>
             </div>
+            )}
 
             {selected && (
               <div className="space-y-4 border-t border-slate-200 bg-slate-50/60 p-5">
@@ -376,31 +390,31 @@ export default function NeedStudio({
                 )}
                 <div>
                   <label htmlFor="studio-title-input" className="label">Title shown in the chat</label>
-                  <input id="studio-title-input" className="input bg-white" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
+                  <input id="studio-title-input" className="input bg-white" maxLength={80} readOnly={!canEdit} value={title} onChange={(e) => setTitle(e.target.value)} />
                 </div>
                 <div>
                   <label htmlFor="studio-note" className="label">Review note</label>
-                  <textarea id="studio-note" rows={2} maxLength={1000} className="input bg-white text-sm" placeholder="What is good or wrong with it" value={note} onChange={(e) => setNote(e.target.value)} />
+                  <textarea id="studio-note" rows={2} maxLength={1000} className="input bg-white text-sm" placeholder="What is good or wrong with it" readOnly={!canEdit && !canApprove} value={note} onChange={(e) => setNote(e.target.value)} />
                 </div>
                 {selected.error && !isMaking(selected) && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700">{selected.error}</p>}
 
                 <div className="flex flex-wrap gap-2">
-                  {(selected.status === "PENDING" || selected.status === "REJECTED") && (
+                  {canApprove && (selected.status === "PENDING" || selected.status === "REJECTED") && (
                     <button className="btn-primary flex-1" disabled={working} onClick={() => act.approve(selected, note, true)}>
                       Approve · show to shoppers
                     </button>
                   )}
-                  {selected.status === "APPROVED" && !selected.isMain && (
+                  {canApprove && selected.status === "APPROVED" && !selected.isMain && (
                     <button className="btn-primary flex-1" disabled={working} onClick={() => act.makeMain(selected)}>★ Show this to shoppers</button>
                   )}
-                  {selected.status === "PENDING" && (
+                  {canApprove && selected.status === "PENDING" && (
                     <button className="btn-ghost" disabled={working} onClick={() => act.reject(selected, note)}>Reject</button>
                   )}
-                  {selected.status === "APPROVED" && (
+                  {canApprove && selected.status === "APPROVED" && (
                     <button className="btn-ghost" disabled={working} onClick={() => act.unpublish(selected)}>Unpublish</button>
                   )}
-                  {edited && <button className="btn-ghost" disabled={working} onClick={() => act.save(selected, { title, reviewNote: note })}>Save</button>}
-                  {!isMaking(selected) && !selected.shopifyMediaId && (
+                  {edited && canEdit && <button className="btn-ghost" disabled={working} onClick={() => act.save(selected, { title, reviewNote: note })}>Save</button>}
+                  {can("media.delete") && !isMaking(selected) && !selected.shopifyMediaId && (
                     <button
                       className="btn-ghost text-red-700"
                       disabled={working}

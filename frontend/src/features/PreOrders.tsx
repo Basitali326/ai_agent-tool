@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { Paged, PreOrder, Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
 import Pagination from "@/components/Pagination";
@@ -19,6 +20,7 @@ const TONE: Record<Status, string> = {
 };
 
 export default function PreOrders() {
+  const can = useCan();
   const stores = useLoad(useCallback(() => api<Store[]>("/stores"), []));
   const [storeId, setStoreId] = useState("");
   const [status, setStatus] = useState<Status | "">("CONFIRMED");
@@ -103,6 +105,8 @@ export default function PreOrders() {
               </dl>
               <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
                 <Link className="btn-ghost" href={`/conversations?open=${p.conversationId}`}>Open chat</Link>
+                {can("preorders.edit") && (
+                <>
                 {p.status === "REQUESTED" && (
                   <button className="btn-primary" onClick={() => setTo(p.id, "CONFIRMED")}>Price agreed: to make</button>
                 )}
@@ -111,6 +115,8 @@ export default function PreOrders() {
                   <button className="btn-ghost" onClick={() => setTo(p.id, "CANCELLED")}>Cancel</button>
                 )}
                 {p.status === "CANCELLED" && <button className="btn-ghost" onClick={() => setTo(p.id, "CONFIRMED")}>Restore</button>}
+                </>
+                )}
               </div>
             </article>
           ))}

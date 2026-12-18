@@ -6,6 +6,7 @@ import { ah, HttpError } from "../lib/http.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
 import { fetchClientToken, storeCreds, syncProducts, testConnection } from "../lib/shopify.js";
 import { syncStore } from "../lib/knowledge.js";
+import { can, signedIn } from "../lib/permissions.js";
 
 export const stores = Router();
 
@@ -18,7 +19,7 @@ const domain = z
 
 const publicStore = { id: true, name: true, shopDomain: true, clientId: true, lastSyncAt: true, createdAt: true, _count: { select: { products: true } } } as const;
 
-stores.get("/", ah(async (_req, res) => {
+stores.get("/", signedIn, ah(async (_req, res) => {
   res.json(await db.store.findMany({ select: publicStore, orderBy: { createdAt: "asc" } }));
 }));
 
@@ -45,7 +46,7 @@ async function resolveCreds(shopDomain: string, c: z.infer<typeof creds>) {
   return { tokenEnc: encrypt(t.token), clientId: c.clientId, clientSecretEnc: encrypt(c.clientSecret), tokenExpiresAt: t.expiresAt };
 }
 
-stores.post("/", ah(async (req, res) => {
+stores.post("/", can("stores.create"), ah(async (req, res) => {
   const b = z.object({ name: z.string().trim().min(1), shopDomain: domain }).and(creds).parse(req.body);
   if (await db.store.findUnique({ where: { shopDomain: b.shopDomain } })) throw new HttpError(409, "This store is already connected");
   const data = await resolveCreds(b.shopDomain, b);
@@ -53,7 +54,7 @@ stores.post("/", ah(async (req, res) => {
   res.status(201).json(s);
 }));
 
-stores.patch("/:id", ah(async (req, res) => {
+stores.patch("/:id", can("stores.edit"), ah(async (req, res) => {
   const b = z.object({ name: z.string().trim().min(1).optional() }).and(creds.optional()).parse(req.body);
   const existing = await db.store.findUnique({ where: { id: String(req.params.id) } });
   if (!existing) throw new HttpError(404, "Store not found");
@@ -66,30 +67,30 @@ stores.patch("/:id", ah(async (req, res) => {
   res.json(s);
 }));
 
-stores.delete("/:id", ah(async (req, res) => {
+stores.delete("/:id", can("stores.delete"), ah(async (req, res) => {
   await db.store.delete({ where: { id: String(req.params.id) } });
   res.json({ ok: true });
 }));
 
-stores.post("/:id/test", ah(async (req, res) => {
+stores.post("/:id/test", can("stores.edit"), ah(async (req, res) => {
   res.json({ shopName: await testConnection(await storeCreds(String(req.params.id))) });
 }));
 
-stores.post("/:id/sync", ah(async (req, res) => {
+stores.post("/:id/sync", can("stores.edit"), ah(async (req, res) => {
   res.json({ synced: await syncProducts(String(req.params.id)) });
 }));
 
 /** Products + store info + policies + pages in one go (Knowledge page button; the daily cron does the same). */
-stores.post("/:id/sync-all", ah(async (req, res) => {
+stores.post("/:id/sync-all", can("stores.edit", "knowledge.create"), ah(async (req, res) => {
   res.json(await syncStore(String(req.params.id)));
 }));
 
-stores.get("/:id/products", ah(async (req, res) => {
+stores.get("/:id/products", can("products.view", "chatbot.view", "feedback.view", "media.view", "content.view"), ah(async (req, res) => {
   res.json(await db.product.findMany({ where: { storeId: String(req.params.id) }, orderBy: { title: "asc" } }));
 }));
 
 /** Products with media counts per status and pre-question counts, for the Products page. */
-stores.get("/:id/catalog", ah(async (req, res) => {
+stores.get("/:id/catalog", can("products.view"), ah(async (req, res) => {
   const storeId = String(req.params.id);
   const q = z.object({ q: z.string().max(100).optional() }).and(pageQuery).parse(req.query);
   const where = { storeId, ...(q.q ? { title: { contains: q.q, mode: "insensitive" as const } } : {}) };

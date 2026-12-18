@@ -14,6 +14,7 @@ import { checkType, virusScan } from "../lib/ingest.js";
 import { readStored, removeStored } from "../lib/storage.js";
 import { takeQuota } from "../lib/quota.js";
 import { contentChanged } from "../lib/jobs.js";
+import { can } from "../lib/permissions.js";
 
 export const uploads = Router();
 
@@ -59,12 +60,12 @@ async function createAsset(m: z.infer<typeof meta>, filePath: string, fileName: 
   return asset;
 }
 
-uploads.get("/mode", (_req, res) => {
+uploads.get("/mode", can("media.upload"), (_req, res) => {
   res.json({ blob: !!process.env.BLOB_READ_WRITE_TOKEN, maxVideoMb: MAX_VIDEO / 1048576, maxImageMb: MAX_IMAGE / 1048576 });
 });
 
 /** Issues a client upload token (called by @vercel/blob/client upload()). */
-uploads.post("/blob", ah(async (req, res) => {
+uploads.post("/blob", can("media.upload"), ah(async (req, res) => {
   const body = req.body as HandleUploadBody;
   const r = await handleUpload({
     body,
@@ -84,7 +85,7 @@ uploads.post("/blob", ah(async (req, res) => {
 }));
 
 /** Records a file the browser already uploaded to Vercel Blob. */
-uploads.post("/register", ah(async (req, res) => {
+uploads.post("/register", can("media.upload"), ah(async (req, res) => {
   const b = meta
     .and(z.object({ url: z.string().url(), fileName: z.string().max(200).default(""), mimeType: z.string().max(120).optional(), size: z.number().int().min(0).optional() }))
     .parse(req.body);
@@ -112,7 +113,7 @@ uploads.post("/register", ah(async (req, res) => {
 /** Local dev fallback: raw file body, metadata in the query string. */
 uploads.post(
   "/direct",
-  express.raw({ type: () => true, limit: MAX_VIDEO }),
+  can("media.upload"), express.raw({ type: () => true, limit: MAX_VIDEO }),
   ah(async (req, res) => {
     const m = meta.parse(req.query);
     const type = String(req.get("content-type") ?? "").split(";")[0];

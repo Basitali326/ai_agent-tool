@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { db } from "../lib/db.js";
 import { ah } from "../lib/http.js";
+import { can } from "../lib/permissions.js";
 
 export const dashboard = Router();
 
@@ -19,7 +20,7 @@ async function satisfaction(from: Date, to: Date) {
 /** YYYY-MM-DD of a date in the store's time zone. */
 const dayKey = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ });
 
-dashboard.get("/", ah(async (_req, res) => {
+dashboard.get("/", can("dashboard.view"), ah(async (_req, res) => {
   const now = new Date();
   const weekAgo = new Date(now.getTime() - 7 * DAY);
   const twoWeeksAgo = new Date(now.getTime() - 14 * DAY);

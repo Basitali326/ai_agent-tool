@@ -1,11 +1,13 @@
 "use client";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/useAuth";
 import type { Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
 import { useConfirm } from "@/components/ConfirmDialog";
 
 export default function Stores() {
+  const can = useCan();
   const confirm = useConfirm();
   const { data, error, reload } = useLoad(useCallback(() => api<Store[]>("/stores"), []));
   const empty = { name: "", shopDomain: "", token: "", clientId: "", clientSecret: "" };
@@ -45,6 +47,7 @@ export default function Stores() {
       <PageHeader title="Stores" sub="Connect any number of Shopify stores" />
       <Alert msg={msg.text} tone={msg.ok ? "ok" : "error"} />
 
+      {can("stores.create") && (
       <form onSubmit={add} className="card mb-6 space-y-4">
         <div className="flex gap-2 text-sm" role="radiogroup" aria-label="Connection type">
           {([["client", "Client ID + secret (Dev Dashboard app)"], ["token", "Admin API token (older custom app)"]] as const).map(([v, label]) => (
@@ -94,6 +97,7 @@ export default function Stores() {
         </p>
         <button className="btn-primary" disabled={busy === "add"}>{busy === "add" ? "Connecting…" : "Connect store"}</button>
       </form>
+      )}
 
       <div className="space-y-3">
         {data.length === 0 && <p className="text-sm text-slate-500">No stores connected yet.</p>}
@@ -106,12 +110,17 @@ export default function Stores() {
               </p>
             </div>
             <div className="flex gap-2">
+              {can("stores.edit") && (
+              <>
               <button className="btn-ghost" disabled={!!busy} onClick={() => run(`t${s.id}`, async () => `Connected to "${(await api<{ shopName: string }>(`/stores/${s.id}/test`, { method: "POST" })).shopName}".`)}>
                 {busy === `t${s.id}` ? "Testing…" : "Test"}
               </button>
               <button className="btn-ghost" disabled={!!busy} onClick={() => run(`s${s.id}`, async () => `Synced ${(await api<{ synced: number }>(`/stores/${s.id}/sync`, { method: "POST" })).synced} products.`)}>
                 {busy === `s${s.id}` ? "Syncing…" : "Sync products"}
               </button>
+              </>
+              )}
+              {can("stores.delete") && (
               <button
                 className="btn-danger"
                 disabled={!!busy}
@@ -119,6 +128,7 @@ export default function Stores() {
               >
                 Remove
               </button>
+              )}
             </div>
           </div>
         ))}

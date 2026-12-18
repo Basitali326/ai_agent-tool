@@ -3,12 +3,13 @@ import { Router } from "express";
 import { z } from "zod";
 import { db } from "../lib/db.js";
 import { ah } from "../lib/http.js";
+import { can } from "../lib/permissions.js";
 
 export const aiLogs = Router();
 
 const PAGE_SIZE = 10;
 
-aiLogs.get("/", ah(async (req, res) => {
+aiLogs.get("/", can("ailogs.view"), ah(async (req, res) => {
   const q = z
     .object({
       storeId: z.string().optional(),

@@ -9,6 +9,7 @@ import { env } from "../lib/env.js";
 import { designSchema, readDesign } from "../lib/design.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
 import { reactionCounts } from "./assets.js";
+import { can } from "../lib/permissions.js";
 
 export const chatbot = Router();
 
@@ -18,7 +19,7 @@ async function store(id: string) {
   return s;
 }
 
-chatbot.get("/store/:storeId", ah(async (req, res) => {
+chatbot.get("/store/:storeId", can("chatbot.view"), ah(async (req, res) => {
   const s = await store(String(req.params.storeId));
   let bot = await getChatbot(s.id);
   // First visit: add the storefront's primary (custom) domain to the allowed origins.
@@ -37,7 +38,7 @@ chatbot.get("/store/:storeId", ah(async (req, res) => {
   res.json({ ...bot, design: readDesign(bot.design), shopDomain: s.shopDomain, widgetSrc: `${env.publicApiUrl}/api/public/widget.js` });
 }));
 
-chatbot.put("/store/:storeId", ah(async (req, res) => {
+chatbot.put("/store/:storeId", can("chatbot.edit"), ah(async (req, res) => {
   const s = await store(String(req.params.storeId));
   const b = z
     .object({
@@ -64,14 +65,14 @@ chatbot.put("/store/:storeId", ah(async (req, res) => {
   res.json({ ...saved, design: readDesign(saved.design) });
 }));
 
-chatbot.post("/store/:storeId/rotate-key", ah(async (req, res) => {
+chatbot.post("/store/:storeId/rotate-key", can("chatbot.edit"), ah(async (req, res) => {
   const s = await store(String(req.params.storeId));
   await getChatbot(s.id);
   res.json(await db.chatbot.update({ where: { storeId: s.id }, data: { publicKey: newPublicKey() } }));
 }));
 
 /** Portal preview: same engine as the storefront, works even while the bot is off. */
-chatbot.post("/store/:storeId/preview", ah(async (req, res) => {
+chatbot.post("/store/:storeId/preview", can("chatbot.test"), ah(async (req, res) => {
   const s = await store(String(req.params.storeId));
   const b = z
     .object({
@@ -83,7 +84,7 @@ chatbot.post("/store/:storeId/preview", ah(async (req, res) => {
   res.json(await chat({ storeId: s.id, source: "PREVIEW", ...b }));
 }));
 
-chatbot.get("/conversations", ah(async (req, res) => {
+chatbot.get("/conversations", can("conversations.view"), ah(async (req, res) => {
   const q = z
     .object({ storeId: z.string().optional(), source: z.enum(["WIDGET", "PREVIEW", ""]).optional(), q: z.string().max(100).optional() })
     .and(pageQuery)
@@ -123,7 +124,7 @@ chatbot.get("/conversations", ah(async (req, res) => {
   );
 }));
 
-chatbot.get("/conversations/:id", ah(async (req, res) => {
+chatbot.get("/conversations/:id", can("conversations.view"), ah(async (req, res) => {
   const c = await db.conversation.findUnique({
     where: { id: String(req.params.id) },
     include: { messages: { orderBy: { createdAt: "asc" } }, store: { select: { name: true, shopDomain: true } } },
@@ -138,18 +139,18 @@ chatbot.get("/conversations/:id", ah(async (req, res) => {
   });
 }));
 
-chatbot.delete("/conversations/:id", ah(async (req, res) => {
+chatbot.delete("/conversations/:id", can("conversations.delete"), ah(async (req, res) => {
   await db.conversation.delete({ where: { id: String(req.params.id) } });
   res.json({ ok: true });
 }));
 
-chatbot.post("/messages/:id/rate", ah(async (req, res) => {
+chatbot.post("/messages/:id/rate", can("conversations.edit"), ah(async (req, res) => {
   const { rating } = z.object({ rating: z.union([z.literal(1), z.literal(-1), z.null()]) }).parse(req.body);
   res.json(await db.chatMessage.update({ where: { id: String(req.params.id) }, data: { rating } }));
 }));
 
 /** Turns a shopper question + (optionally corrected) answer into a training example. */
-chatbot.post("/messages/:id/to-training", ah(async (req, res) => {
+chatbot.post("/messages/:id/to-training", can("conversations.edit"), ah(async (req, res) => {
   const { answer } = z.object({ answer: z.string().trim().min(2).max(4000).optional() }).parse(req.body);
   const m = await db.chatMessage.findUnique({ where: { id: String(req.params.id) } });
   if (!m || m.role !== "assistant") throw new HttpError(404, "Assistant message not found");

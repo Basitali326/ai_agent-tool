@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
 import { needsChanged } from "../lib/needs.js";
+import { can } from "../lib/permissions.js";
 
 export const needs = Router();
 
@@ -39,14 +40,14 @@ const withCounts = async () => {
   }));
 };
 
-needs.get("/", ah(async (_req, res) => res.json(await withCounts())));
+needs.get("/", can("needs.view", "content.view", "media.view"), ah(async (_req, res) => res.json(await withCounts())));
 
 const taken = (e: unknown): never => {
   if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw new HttpError(409, "A need with this name already exists");
   throw e;
 };
 
-needs.post("/", ah(async (req, res) => {
+needs.post("/", can("needs.create"), ah(async (req, res) => {
   const b = body.parse(req.body);
   const { code: wanted } = z.object({ code: z.string().trim().max(60).optional() }).parse(req.body);
   // The Need ID from the Functional Needs List when given, else made from the name.
@@ -56,14 +57,14 @@ needs.post("/", ah(async (req, res) => {
 }));
 
 /** The code is fixed once made, because it is part of every media keyword. */
-needs.patch("/:id", ah(async (req, res) => {
+needs.patch("/:id", can("needs.edit"), ah(async (req, res) => {
   const b = body.partial().parse(req.body);
   const n = await db.need.findUnique({ where: { id: String(req.params.id) } });
   if (!n) throw new HttpError(404, "Need not found");
   res.json(await db.need.update({ where: { id: n.id }, data: b }));
 }));
 
-needs.delete("/:id", ah(async (req, res) => {
+needs.delete("/:id", can("needs.delete"), ah(async (req, res) => {
   const id = String(req.params.id);
   if (await db.asset.count({ where: { needId: id } })) throw new HttpError(409, "This need has images or videos. Turn it off instead of deleting it.");
   await db.need.delete({ where: { id } }).catch(() => {
