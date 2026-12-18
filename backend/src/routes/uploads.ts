@@ -9,11 +9,16 @@ import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
 import { saveFile } from "../lib/files.js";
 import { addAssetToLibrary } from "../lib/library.js";
+import { claimKeyword, keywordTaken } from "../lib/needs.js";
+import { checkType, virusScan } from "../lib/ingest.js";
+import { readStored, removeStored } from "../lib/storage.js";
 
 export const uploads = Router();
 
-const MAX_VIDEO = 200 * 1024 * 1024;
-const MAX_IMAGE = 20 * 1024 * 1024;
+// Max upload sizes, set with MAX_VIDEO_MB / MAX_IMAGE_MB (defaults 200 and 20).
+const mb = (v: string | undefined, d: number) => Math.min(500, Math.max(1, Number(v) || d)) * 1024 * 1024;
+const MAX_VIDEO = mb(process.env.MAX_VIDEO_MB, 200);
+const MAX_IMAGE = mb(process.env.MAX_IMAGE_MB, 20);
 const TYPES = {
   VIDEO: ["video/mp4", "video/webm", "video/quicktime"],
   IMAGE: ["image/jpeg", "image/png", "image/webp"],
@@ -28,6 +33,7 @@ const meta = z.object({
   productId: z.string(),
   kind: z.enum(["IMAGE", "VIDEO"]),
   title: z.string().trim().max(80).default(""),
+  needId: z.string().max(100).optional(),
 });
 
 async function checkProduct(storeId: string, productId: string) {
@@ -35,13 +41,18 @@ async function checkProduct(storeId: string, productId: string) {
   if (!p) throw new HttpError(404, "Product not found for this store; sync products first");
 }
 
-const createAsset = (m: z.infer<typeof meta>, filePath: string, fileName: string) =>
-  db.asset.create({
-    data: {
-      kind: m.kind, source: "UPLOAD", storeId: m.storeId, productId: m.productId,
-      title: m.title, prompt: m.title || fileName, model: "upload", status: "PENDING", filePath,
-    },
-  });
+async function createAsset(m: z.infer<typeof meta>, filePath: string, fileName: string) {
+  const { keyword, need } = await claimKeyword(m.productId, m.needId, m.kind);
+  return db.asset
+    .create({
+      data: {
+        kind: m.kind, source: "UPLOAD", storeId: m.storeId, productId: m.productId,
+        title: m.title || need?.label || "", prompt: m.title || fileName, model: "upload", status: "PENDING", filePath,
+        needId: need?.id ?? null, keyword,
+      },
+    })
+    .catch(keywordTaken);
+}
 
 uploads.get("/mode", (_req, res) => {
   res.json({ blob: !!process.env.BLOB_READ_WRITE_TOKEN, maxVideoMb: MAX_VIDEO / 1048576, maxImageMb: MAX_IMAGE / 1048576 });
@@ -56,6 +67,7 @@ uploads.post("/blob", ah(async (req, res) => {
     onBeforeGenerateToken: async (_pathname, clientPayload) => {
       const m = meta.parse(JSON.parse(clientPayload ?? "{}"));
       await checkProduct(m.storeId, m.productId);
+      await claimKeyword(m.productId, m.needId, m.kind); // fail early if this need already has one
       return {
         allowedContentTypes: [...TYPES[m.kind]],
         maximumSizeInBytes: m.kind === "VIDEO" ? MAX_VIDEO : MAX_IMAGE,
@@ -74,9 +86,21 @@ uploads.post("/register", ah(async (req, res) => {
   const host = new URL(b.url).hostname;
   if (!host.endsWith(".public.blob.vercel-storage.com")) throw new HttpError(400, "Unexpected upload URL");
   await checkProduct(b.storeId, b.productId);
-  const asset = await createAsset(b, b.url, b.fileName);
   const mimeType = b.mimeType || (b.kind === "VIDEO" ? "video/mp4" : "image/jpeg");
-  await addAssetToLibrary(asset, { mimeType, size: b.size ?? 0, name: b.title || b.fileName });
+  // Same checks as the Library: the bytes must match the type, and pass the virus scan.
+  let data: Buffer;
+  let scanStatus: "CLEAN" | "SKIPPED";
+  try {
+    if (!(TYPES[b.kind] as readonly string[]).includes(mimeType)) throw new HttpError(415, `Unsupported file type ${mimeType}`);
+    data = await readStored(b.url);
+    checkType(data, mimeType);
+    scanStatus = await virusScan(data);
+  } catch (e) {
+    await removeStored(b.url).catch(() => undefined);
+    throw e;
+  }
+  const asset = await createAsset(b, b.url, b.fileName);
+  await addAssetToLibrary(asset, { mimeType, size: data.length, name: b.title || b.fileName, data, scanStatus });
   res.status(201).json(asset);
 }));
 
@@ -90,12 +114,15 @@ uploads.post(
     if (!(TYPES[m.kind] as readonly string[]).includes(type)) throw new HttpError(415, `Unsupported file type ${type || "(none)"}`);
     const data = req.body as Buffer;
     if (!Buffer.isBuffer(data) || !data.length) throw new HttpError(400, "Empty file");
-    if (m.kind === "IMAGE" && data.length > MAX_IMAGE) throw new HttpError(413, "Image is too large");
+    if (m.kind === "IMAGE" && data.length > MAX_IMAGE) throw new HttpError(413, `Image is larger than ${MAX_IMAGE / 1048576} MB`);
+    if (m.kind === "VIDEO" && data.length > MAX_VIDEO) throw new HttpError(413, `Video is larger than ${MAX_VIDEO / 1048576} MB`);
+    checkType(data, type);
+    const scanStatus = await virusScan(data);
     await checkProduct(m.storeId, m.productId);
     const asset = await createAsset(m, "", String(req.get("x-file-name") ?? ""));
     const filePath = await saveFile(m.kind === "VIDEO" ? "videos" : "images", `${asset.id}.${EXT[type]}`, data, type);
     const saved = await db.asset.update({ where: { id: asset.id }, data: { filePath } });
-    await addAssetToLibrary(saved, { mimeType: type, size: data.length, name: m.title || String(req.get("x-file-name") ? decodeURIComponent(String(req.get("x-file-name"))) : "") });
+    await addAssetToLibrary(saved, { mimeType: type, size: data.length, data, scanStatus, name: m.title || String(req.get("x-file-name") ? decodeURIComponent(String(req.get("x-file-name"))) : "") });
     res.status(201).json(saved);
   }),
 );

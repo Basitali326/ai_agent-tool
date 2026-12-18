@@ -8,6 +8,7 @@ import { openai } from "./openai.js";
 import { anthropic, Anthropic } from "./anthropic.js";
 import { confirmPreorder, loadMemory, memoryText, noorPersona, orderNumber, preorderCard, preparePreorder, remember, type PreOrderCard } from "./noor.js";
 import { keywords, searchKnowledge } from "./knowledge.js";
+import { findNeed } from "./needs.js";
 import { ApiError as GeminiError, createPartFromFunctionResponse, type Content, GoogleGenAI } from "@google/genai";
 
 /** Also used as the system prompt for fine-tuning, so the tuned model sees the same framing. */
@@ -50,10 +51,13 @@ const TOOLS = [
   {
     name: "show_product_media",
     description:
-      "Show the shopper approved images or videos of a product. Call it when the shopper asks to see the piece, a feature (hidden zipper, magnets, snaps) or how it goes on (e.g. 'show me how to wear it seated').",
+      "Show the shopper approved images or videos of a product. Call it when the shopper asks to see the piece, a feature (hidden zipper, magnets, snaps) or how it goes on (e.g. 'show me how to wear it seated'). Pass need when they ask about a feature: the saved photo/video for that need is shown, nothing new is made.",
     schema: {
       type: "object" as const,
-      properties: { productId: { type: "string", description: "Product id from context or search results" } },
+      properties: {
+        productId: { type: "string", description: "Product id from context or search results" },
+        need: { type: "string", description: "Optional: the feature or need in the shopper's words, e.g. 'hidden zipper', 'velcro', 'seated'" },
+      },
       required: ["productId"],
       additionalProperties: false,
     },
@@ -319,23 +323,42 @@ async function searchProducts(storeId: string, query: string, cards: Card[]) {
   return top.map(describe).join("\n---\n");
 }
 
-async function showMedia(storeId: string, productId: string, cards: Card[], shown: Set<string>) {
+/**
+ * Approved media of a product. With a need (hidden zipper, velcro...) it shows the saved media made for that
+ * need: Noor reuses what exists and never generates new media in the chat.
+ */
+async function showMedia(storeId: string, productId: string, needText: string, cards: Card[], shown: Set<string>) {
   const product = await db.product.findFirst({ where: { id: productId, storeId, status: "ACTIVE" }, select: { id: true, title: true, handle: true, price: true, imageUrl: true } });
   if (!product) return "Unknown product id. Use the id of the piece you are talking about.";
   shown.add(product.id);
-  const assets = await db.asset.findMany({
+  const approved = await db.asset.findMany({
     where: { storeId, productId: product.id, status: "APPROVED" },
     orderBy: { createdAt: "desc" },
-    take: 3,
+    include: { need: { select: { label: true } } },
   });
-  if (!assets.length) {
+  const needsWithMedia = [...new Set(approved.map((a) => a.need?.label).filter(Boolean))];
+  const push = (list: typeof approved) => {
+    for (const a of list) cards.push({ type: "media", kind: a.kind as "IMAGE" | "VIDEO", url: `/api/public/media/${a.id}`, productTitle: product.title });
+  };
+  const need = needText ? await findNeed(needText) : null;
+  if (need) {
+    const forNeed = approved.filter((a) => a.needId === need.id).slice(0, 2);
+    if (forNeed.length) {
+      push(forNeed);
+      return `Shown the saved ${forNeed.map((a) => (a.kind === "VIDEO" ? "video" : "photo")).join(" and ")} of ${product.title} with the ${need.label}.`;
+    }
+    const other = needsWithMedia.length ? ` Saved media exists for: ${needsWithMedia.join(", ")}.` : "";
+    return `There is no approved photo or video of the ${need.label} on ${product.title} yet. Do not show other photos instead and do not promise to make one. Describe it in words, and offer it as a pre-order change if the piece doesn't have it.${other}`;
+  }
+  const general = approved.filter((a) => !a.needId).concat(approved.filter((a) => a.needId)).slice(0, 3);
+  if (!general.length) {
     // Only the main photo: show that one piece, nothing else.
     cards.push({ type: "product", id: product.id, title: product.title, handle: product.handle, price: priceOrNull(product.price), imageUrl: product.imageUrl });
     return `There are no extra photos or videos of ${product.title} yet. Its main photo is shown. Say: "I can only show the main product photo for now."`;
   }
-  for (const a of assets)
-    cards.push({ type: "media", kind: a.kind as "IMAGE" | "VIDEO", url: `/api/public/media/${a.id}`, productTitle: product.title });
-  return `Shown ${assets.length} photo(s)/video(s) of ${product.title}.`;
+  push(general);
+  const hint = needsWithMedia.length ? ` Feature media you can show with need: ${needsWithMedia.join(", ")}.` : "";
+  return `Shown ${general.length} photo(s)/video(s) of ${product.title}.${hint}`;
 }
 
 const priceOrNull = (p: string | null) => (p && parseFloat(p) > 0 ? p : null);
@@ -424,7 +447,7 @@ export async function chat(opts: {
         return searchProducts(store.id, q, cards);
       }
       case "show_product_media":
-        return showMedia(store.id, String(args.productId ?? ""), cards, shown);
+        return showMedia(store.id, String(args.productId ?? ""), String(args.need ?? "").slice(0, 80), cards, shown);
       case "search_store_info": {
         const hits = await searchKnowledge(store.id, keywords(String(args.query ?? "")), 3);
         steps.push(ar ? "راجعت سياسات المتجر" : "Checked the store's policies");

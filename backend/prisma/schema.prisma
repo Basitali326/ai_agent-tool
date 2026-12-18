@@ -94,9 +94,13 @@ model Asset {
   product        Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
   feedback       Feedback[]
   libraryFile    MediaFile?
+  needId         String? // the functional need this media shows (hidden zipper, velcro...)
+  keyword        String?   @unique // product-handle + need + kind, e.g. "pearl-vine-hidden-zipper-image"; one live item per keyword
+  need           Need?     @relation(fields: [needId], references: [id], onDelete: SetNull)
 
   @@index([status])
   @@index([productId, status])
+  @@index([productId, needId])
 }
 
 // Pre-written questions shown as tap-to-ask chips in the chat. productId null = default for every product.
@@ -295,6 +299,23 @@ model PreOrder {
   @@index([conversationId])
 }
 
+// Functional needs and the garment solution for each (need -> solution map from the 16 Dec meeting).
+// Each product gets at most one live image and one live video per need; Noor shows those instead of generating new ones.
+model Need {
+  id        String   @id @default(cuid())
+  code      String   @unique // slug used in media keywords, e.g. "hidden-zipper"
+  label     String // the solution shown in the portal and chat, e.g. "Hidden zipper"
+  labelAr   String   @default("")
+  helpsWith String   @default("") // who it helps, e.g. "Weak hands, dressing with help"
+  prompt    String   @default("") // what the AI image/video must show
+  keywords  String   @default("") // comma separated words shoppers use, e.g. "zip, zipper, hidden zip"
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  assets    Asset[]
+}
+
 // Media Library: every file the portal stores (uploads, AI images and videos), like Shopify Files.
 // location = where the storage driver keeps it: a relative path under uploads/ (local) or a bucket URL.
 // kind: IMAGE | VIDEO | AUDIO | DOCUMENT | OTHER. source: UPLOAD | AI.
@@ -308,7 +329,12 @@ model MediaFile {
   folder    String   @default("")
   tags      String[] @default([])
   alt       String   @default("") // alt text / description
-  source    String   @default("UPLOAD")
+  source    String   @default("UPLOAD") // UPLOAD | AI | SHOPIFY
+  externalId String? @unique // Shopify media id for imported files, so an import never duplicates
+  width     Int?
+  height    Int?
+  thumbLocation String? // small WebP preview for images
+  scanStatus String  @default("SKIPPED") // CLEAN (virus scan passed) | SKIPPED (no scanner configured)
   storeId   String?
   productId String?
   assetId   String?  @unique // the Images/Videos item this file belongs to, if any

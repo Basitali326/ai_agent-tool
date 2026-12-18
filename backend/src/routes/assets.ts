@@ -9,7 +9,7 @@ import { pageQuery, paged, skipTake } from "../lib/paging.js";
 
 export const assets = Router();
 
-const include = { product: { select: { title: true } }, store: { select: { name: true } } } as const;
+const include = { product: { select: { title: true, handle: true } }, store: { select: { name: true } }, need: { select: { label: true } } } as const;
 
 /** Reaction counts per asset, e.g. { love: 3, dislike: 1 }. */
 export async function reactionCounts(where: { assetId?: { in: string[] }; messageId?: { in: string[] } }) {

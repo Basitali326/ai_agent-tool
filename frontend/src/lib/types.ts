@@ -14,7 +14,8 @@ export type Asset = {
   id: string; kind: "IMAGE" | "VIDEO"; status: string; prompt: string; model: string; filePath: string | null;
   source: "AI" | "UPLOAD"; title: string; productId: string;
   error: string | null; shopifyMediaId: string | null; createdAt: string; progress?: number;
-  product?: { title: string }; store?: { name: string }; reactions?: Reactions;
+  product?: { title: string; handle?: string }; store?: { name: string }; reactions?: Reactions;
+  needId?: string | null; keyword?: string | null; need?: { label: string } | null;
 };
 export type Question = { id: string; storeId: string; productId: string | null; text: string; textAr: string; sortOrder: number };
 export type FeedbackRow = {
@@ -53,9 +54,23 @@ export type SyncAll = { products: number; policies: number; pages: number; info:
 export type MediaKind = "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT" | "OTHER";
 export type MediaFile = {
   id: string; name: string; kind: MediaKind; mimeType: string; size: number; folder: string; tags: string[]; alt: string;
-  source: "UPLOAD" | "AI"; storeId: string | null; productId: string | null; assetId: string | null; createdAt: string; updatedAt: string;
-  product?: { title: string } | null; store?: { name: string } | null;
+  source: "UPLOAD" | "AI" | "SHOPIFY"; storeId: string | null; productId: string | null; assetId: string | null; createdAt: string; updatedAt: string;
+  width: number | null; height: number | null; thumbLocation: string | null; scanStatus: "CLEAN" | "SKIPPED";
+  product?: { title: string; handle: string } | null; store?: { name: string } | null;
 };
 export type LibrarySummary = {
   total: number; totalSize: number; kinds: Partial<Record<MediaKind, number>>; folders: { name: string; count: number }[]; driver: "local" | "blob";
+};
+export type Need = {
+  id: string; code: string; label: string; labelAr: string; helpsWith: string; prompt: string; keywords: string;
+  sortOrder: number; active: boolean; media?: Partial<Record<string, number>>;
+};
+export type MediaCounts = Partial<Record<"APPROVED" | "PENDING" | "GENERATING" | "REJECTED" | "FAILED", number>>;
+export type ContentProduct = Product & { media: MediaCounts };
+export type NeedMedia = Need & { image: Asset | null; video: Asset | null; history: number };
+export type ContentDetail = {
+  product: Product & { storeId: string; store: { id: string; name: string; shopDomain: string } };
+  libraryCount: number;
+  needs: NeedMedia[];
+  other: Asset[];
 };

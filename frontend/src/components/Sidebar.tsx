@@ -20,7 +20,7 @@ const NAV: Item[] = [
   { label: "Chatbot", icon: "chat", children: [["/chatbot", "Settings"], ["/conversations", "Conversations"], ["/preorders", "Pre-orders"], ["/knowledge", "Knowledge"], ["/feedback", "Feedback"]] },
   { label: "Library", icon: "folder", href: "/library" },
   { label: "Catalog", icon: "box", children: [["/products", "Products"], ["/stores", "Stores"]] },
-  { label: "Content", icon: "spark", children: [["/images", "Images"], ["/videos", "Videos"], ["/approvals", "Approvals"]] },
+  { label: "Content", icon: "spark", children: [["/content", "Products"], ["/approvals", "Approvals"], ["/needs", "Needs"], ["/images", "Image studio"], ["/videos", "Video studio"]] },
   { label: "AI", icon: "ai", children: [["/training", "Training"], ["/ai-logs", "AI logs"]] },
 ];
 

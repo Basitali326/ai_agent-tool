@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { db } from "./db.js";
 import { gql, storeCreds, syncProducts } from "./shopify.js";
+import { importShopifyMedia } from "./shopifyMedia.js";
 
 // ---------- text helpers ----------
 
@@ -240,6 +241,17 @@ export async function syncStore(storeId: string) {
   } catch (e) {
     errors.push(`Products: ${(e as Error).message}`);
   }
+  // Library-first: product images and videos from Shopify are copied into the Library.
+  let media = 0;
+  if (products) {
+    try {
+      const m = await importShopifyMedia(storeId);
+      media = m.imported;
+      errors.push(...m.errors.slice(0, 5).map((e) => `Media: ${e}`));
+    } catch (e) {
+      errors.push(`Media: ${(e as Error).message}`);
+    }
+  }
   const k = await syncKnowledge(storeId);
-  return { products, ...k, errors: [...errors, ...k.errors] };
+  return { products, media, ...k, errors: [...errors, ...k.errors] };
 }

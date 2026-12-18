@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import { api } from "@/lib/api";
 import type { LibrarySummary, MediaFile, MediaKind, Paged } from "@/lib/types";
-import { Alert, PageHeader } from "@/components/ui";
+import { Alert, PageHeader, useDebounced } from "@/components/ui";
 import Pagination from "@/components/Pagination";
 
-type Mode = { driver: "local" | "blob"; blob: boolean; maxMb: number; types: string[] };
+type Mode = { driver: "local" | "blob"; blob: boolean; maxMb: number; types: string[]; virusScan: boolean; optimize: boolean };
+type View = "grid" | "list";
 type Job = { key: string; name: string; status: string; error?: boolean };
 
 const KIND_TABS: [MediaKind | "", string][] = [
@@ -20,6 +21,8 @@ const KIND_TABS: [MediaKind | "", string][] = [
 const PAGE_SIZE = 24;
 
 export const fileUrl = (f: { id: string }, download = false) => `/api/library/${f.id}/file${download ? "?download=1" : ""}`;
+const thumbUrl = (f: MediaFile) => `/api/library/${f.id}/file${f.thumbLocation ? "?thumb=1" : ""}`;
+const SOURCE: Record<MediaFile["source"], string> = { UPLOAD: "Uploaded", AI: "AI generated", SHOPIFY: "From Shopify" };
 
 export function formatSize(b: number) {
   if (!b) return "—";
@@ -33,7 +36,7 @@ const ext = (f: MediaFile) => (f.name.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? f.mim
 /** Small preview: the image, a video frame, or a type badge. */
 function Thumb({ f, big = false }: { f: MediaFile; big?: boolean }) {
   if (f.kind === "IMAGE")
-    return <img src={fileUrl(f)} alt={f.alt || f.name} loading="lazy" className={`h-full w-full ${big ? "object-contain" : "object-cover"}`} />;
+    return <img src={big ? fileUrl(f) : thumbUrl(f)} alt={f.alt || f.name} loading="lazy" className={`h-full w-full ${big ? "object-contain" : "object-cover"}`} />;
   if (f.kind === "VIDEO")
     return big ? (
       <video src={fileUrl(f)} controls className="h-full w-full object-contain" />
@@ -57,8 +60,11 @@ export default function Library() {
   const [source, setSource] = useState("");
   const [sort, setSort] = useState("new");
   const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
+  const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
+  const [view, setView] = useState<View>("grid");
+  const [importing, setImporting] = useState(false);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [drag, setDrag] = useState(false);
@@ -67,14 +73,17 @@ export default function Library() {
   const [open, setOpen] = useState<MediaFile | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // Debounced search.
+  useEffect(() => setPage(1), [q]);
+
+  // Grid or list is remembered on this browser.
   useEffect(() => {
-    const t = setTimeout(() => {
-      setQ(search.trim());
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(t);
-  }, [search]);
+    const v = localStorage.getItem("library-view");
+    if (v === "grid" || v === "list") setView(v);
+  }, []);
+  const changeView = (v: View) => {
+    setView(v);
+    localStorage.setItem("library-view", v);
+  };
 
   const loadSummary = useCallback(() => api<LibrarySummary>("/library/summary").then(setSummary).catch((e: Error) => setError(e.message)), []);
   const load = useCallback(async () => {
@@ -128,14 +137,15 @@ export default function Library() {
         if (!mode.types.includes(file.type)) throw new Error(`File type not allowed (${file.type || "unknown"})`);
         set(key, "Uploading…");
         if (mode.blob) {
-          const blob = await upload(`library/${file.name}`, file, {
+          const blob = await upload(`incoming/${file.name}`, file, {
             access: "public",
             handleUploadUrl: "/api/library/blob",
             clientPayload: JSON.stringify(meta),
             multipart: file.size > 50 * 1048576,
             onUploadProgress: (p) => set(key, `Uploading… ${Math.round(p.percentage)}%`),
           });
-          await api("/library/register", { method: "POST", json: { ...meta, url: blob.url, name: file.name, mimeType: file.type, size: file.size } });
+          set(key, "Checking…");
+          await api("/library/register", { method: "POST", json: { ...meta, url: blob.url, name: file.name, mimeType: file.type } });
         } else {
           const p = new URLSearchParams(meta);
           await api(`/library/direct?${p}`, {
@@ -153,6 +163,22 @@ export default function Library() {
     refresh();
   }
 
+  async function importShopify() {
+    setImporting(true);
+    setError("");
+    setNotice("");
+    try {
+      const r = await api<{ imported: number; skipped: number; errors: string[] }>("/library/import-shopify", { method: "POST", json: {} });
+      setNotice(`Imported ${r.imported} file(s) from Shopify${r.skipped ? `, ${r.skipped} already here or not supported` : ""}.`);
+      if (r.errors.length) setError(`Some files failed: ${r.errors.slice(0, 3).join("; ")}`);
+      refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  }
+
   const counts = summary?.kinds ?? {};
   const folders = summary?.folders ?? [];
 
@@ -162,9 +188,13 @@ export default function Library() {
         title="Library"
         sub="Every image, video and file in the portal. AI images and videos and Content uploads are saved here automatically."
       >
-        <button className="btn-primary shrink-0" onClick={() => fileRef.current?.click()}>Upload files</button>
+        <div className="flex shrink-0 gap-2">
+          <button className="btn-ghost" disabled={importing} onClick={importShopify}>{importing ? "Importing…" : "Import from Shopify"}</button>
+          <button className="btn-primary" onClick={() => fileRef.current?.click()}>Upload files</button>
+        </div>
       </PageHeader>
       <Alert msg={error} />
+      <Alert msg={notice} tone="ok" />
 
       <div
         className={`card mb-6 border-2 border-dashed transition-colors ${drag ? "border-brand bg-pink-50/40" : "border-slate-200"}`}
@@ -183,7 +213,9 @@ export default function Library() {
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-56 flex-1">
             <p className="text-sm font-medium text-slate-800">Drag and drop files here, or <button type="button" className="text-brand underline" onClick={() => fileRef.current?.click()}>browse</button></p>
-            <p className="text-xs text-slate-500">Images, videos, audio, PDF, Word, Excel, PowerPoint, CSV and ZIP. Up to 200 MB each.</p>
+            <p className="text-xs text-slate-500">
+              Images, videos, audio, PDF, Word, Excel, PowerPoint, CSV and ZIP. Up to 200 MB each. Every file is checked: real file type, virus scan, and images are optimised (WebP, max 2048 px, location data removed).
+            </p>
           </div>
           <div className="w-48">
             <label htmlFor="up-folder" className="label">Save to folder</label>
@@ -240,6 +272,7 @@ export default function Library() {
           <option value="">Uploaded and AI</option>
           <option value="UPLOAD">Uploaded</option>
           <option value="AI">AI generated</option>
+          <option value="SHOPIFY">From Shopify</option>
         </select>
         <select aria-label="Sort" className="input w-auto" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }}>
           <option value="new">Newest first</option>
@@ -247,6 +280,19 @@ export default function Library() {
           <option value="name">Name A–Z</option>
           <option value="size">Largest first</option>
         </select>
+        <div role="radiogroup" aria-label="View" className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1">
+          {(["grid", "list"] as const).map((v) => (
+            <button
+              key={v}
+              role="radio"
+              aria-checked={view === v}
+              onClick={() => changeView(v)}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium capitalize ${view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
         {summary && (
           <p className="ml-auto text-xs text-slate-500">
             {summary.total} files · {formatSize(summary.totalSize)} · stored {summary.driver === "local" ? "on this computer" : "in the cloud (Vercel Blob)"}
@@ -260,6 +306,8 @@ export default function Library() {
         </div>
       ) : data.items.length === 0 ? (
         <div className="card text-center text-sm text-slate-500">{q || kind || folder !== "*" || source ? "No files match these filters." : "The library is empty. Upload your first files above."}</div>
+      ) : view === "list" ? (
+        <FileTable files={data.items} onOpen={setOpen} />
       ) : (
         <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
           {data.items.map((f) => (
@@ -272,7 +320,7 @@ export default function Library() {
                 <div className="space-y-0.5 p-2.5">
                   <p className="truncate text-sm font-medium text-slate-800" title={f.name}>{f.name}</p>
                   <p className="truncate text-xs text-slate-500">
-                    {ext(f)} · {formatSize(f.size)}{f.source === "AI" ? " · AI" : ""}{f.folder ? ` · ${f.folder}` : ""}
+                    {ext(f)} · {formatSize(f.size)}{f.source !== "UPLOAD" ? ` · ${f.source === "AI" ? "AI" : "Shopify"}` : ""}{f.folder ? ` · ${f.folder}` : ""}
                   </p>
                 </div>
               </button>
@@ -298,6 +346,45 @@ export default function Library() {
         />
       )}
     </>
+  );
+}
+
+/** List view: one row per file with its details. */
+function FileTable({ files, onOpen }: { files: MediaFile[]; onOpen: (f: MediaFile) => void }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <table className="w-full text-left text-sm">
+        <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+          <tr>
+            <th className="px-3 py-2 font-medium">File</th>
+            <th className="px-3 py-2 font-medium">Type</th>
+            <th className="px-3 py-2 font-medium">Size</th>
+            <th className="px-3 py-2 font-medium">Folder</th>
+            <th className="px-3 py-2 font-medium">Product</th>
+            <th className="px-3 py-2 font-medium">Source</th>
+            <th className="px-3 py-2 font-medium">Added</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {files.map((f) => (
+            <tr key={f.id} className="cursor-pointer hover:bg-slate-50" onClick={() => onOpen(f)}>
+              <td className="px-3 py-2">
+                <button className="flex max-w-80 items-center gap-3 text-left" onClick={(e) => { e.stopPropagation(); onOpen(f); }}>
+                  <span className="h-10 w-10 shrink-0 overflow-hidden rounded-md bg-slate-100"><Thumb f={f} /></span>
+                  <span className="truncate font-medium text-slate-800" title={f.name}>{f.name}</span>
+                </button>
+              </td>
+              <td className="px-3 py-2 text-slate-600">{ext(f)}</td>
+              <td className="px-3 py-2 text-slate-600">{formatSize(f.size)}</td>
+              <td className="px-3 py-2 text-slate-600">{f.folder || "—"}</td>
+              <td className="max-w-48 truncate px-3 py-2 text-slate-600">{f.product?.title ?? "—"}</td>
+              <td className="px-3 py-2 text-slate-600">{SOURCE[f.source]}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-slate-600">{new Date(f.createdAt).toLocaleDateString()}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -405,11 +492,13 @@ function FileDetails({
             <dt className="text-slate-400">Type</dt><dd>{file.mimeType || file.kind}</dd>
             <dt className="text-slate-400">Size</dt><dd>{formatSize(file.size)}</dd>
             <dt className="text-slate-400">Added</dt><dd>{new Date(file.createdAt).toLocaleString()}</dd>
-            <dt className="text-slate-400">Source</dt><dd>{file.source === "AI" ? "AI generated" : "Uploaded"}</dd>
+            <dt className="text-slate-400">Source</dt><dd>{SOURCE[file.source]}</dd>
+            {file.width && file.height ? (<><dt className="text-slate-400">Pixels</dt><dd>{file.width} × {file.height}</dd></>) : null}
+            <dt className="text-slate-400">Virus scan</dt><dd>{file.scanStatus === "CLEAN" ? "Passed" : "Not scanned (no scanner set up)"}</dd>
             {file.product && (<><dt className="text-slate-400">Product</dt><dd className="truncate">{file.product.title}</dd></>)}
             {file.store && (<><dt className="text-slate-400">Store</dt><dd>{file.store.name}</dd></>)}
           </dl>
-          {file.assetId && <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Used in {file.kind === "VIDEO" ? "Videos" : "Images"}. Delete it there to remove the file.</p>}
+          {file.assetId && <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Used in Content{file.product ? ` for ${file.product.title}` : ""}. Delete it there to remove the file.</p>}
           {msg.text && <p role="status" className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</p>}
           <div className="mt-auto flex flex-wrap gap-2 pt-2">
             <button className="btn-primary" disabled={!dirty || !!busy}>{busy === "save" ? "Saving…" : "Save"}</button>

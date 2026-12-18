@@ -21,6 +21,8 @@ import { aiLogs } from "./routes/ailogs.js";
 import { preorders } from "./routes/preorders.js";
 import { cron } from "./routes/cron.js";
 import { library } from "./routes/library.js";
+import { needs } from "./routes/needs.js";
+import { content } from "./routes/content.js";
 import { adminLimiter, aiLimiter } from "./lib/limits.js";
 
 const app = express();
@@ -68,6 +70,8 @@ app.use("/api/knowledge", knowledge);
 app.use("/api/ai-logs", aiLogs);
 app.use("/api/preorders", preorders);
 app.use("/api/library", library);
+app.use("/api/needs", needs);
+app.use("/api/content", content);
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
 app.use(errorHandler);
 
