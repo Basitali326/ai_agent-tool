@@ -2,6 +2,8 @@
 //   MEDIA_PROVIDER=gemini (default when GEMINI_API_KEY is set) or openai.
 //   Gemini: images with GEMINI_IMAGE_MODEL (generateContent), videos with GEMINI_VIDEO_MODEL (Interactions API,
 //   run in the background and polled). OpenAI: gpt-image / Sora, as before.
+//   IMAGE_PROVIDER=cloudflare (or gemini / openai) picks the image provider on its own; videos keep
+//   MEDIA_PROVIDER. Cloudflare Workers AI (FLUX.2 klein) makes images and can edit a start image.
 import sharp from "sharp";
 import { GoogleGenAI } from "@google/genai";
 import { toFile } from "openai";
@@ -13,6 +15,15 @@ export type ImageSize = "1024x1024" | "1024x1536" | "1536x1024";
 export type VideoShape = "720x1280" | "1280x720";
 export type Provider = "gemini" | "openai";
 
+export type ImageProvider = Provider | "cloudflare";
+
+/** The provider for images: IMAGE_PROVIDER, else the same as videos. */
+export function imageProvider(): ImageProvider {
+  const want = (process.env.IMAGE_PROVIDER ?? "").trim().toLowerCase();
+  if (want === "cloudflare" || want === "gemini" || want === "openai") return want;
+  return mediaProvider();
+}
+
 export function mediaProvider(): Provider {
   const want = (process.env.MEDIA_PROVIDER ?? "").trim().toLowerCase();
   if (want === "gemini" || want === "openai") return want;
@@ -22,7 +33,12 @@ export function mediaProvider(): Provider {
 const geminiImageModel = () => process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-image";
 const geminiVideoModel = () => process.env.GEMINI_VIDEO_MODEL || "gemini-omni-1.2-flash";
 
-export const imageModelName = () => (mediaProvider() === "gemini" ? geminiImageModel() : env.imageModel);
+const cloudflareImageModel = () => process.env.CLOUDFLARE_IMAGE_MODEL || "@cf/black-forest-labs/flux-2-klein-9b";
+
+export const imageModelName = () => {
+  const p = imageProvider();
+  return p === "cloudflare" ? cloudflareImageModel() : p === "gemini" ? geminiImageModel() : env.imageModel;
+};
 export const videoModelName = () => (mediaProvider() === "gemini" ? geminiVideoModel() : env.videoModel);
 
 function geminiKey() {
@@ -54,8 +70,9 @@ const ASPECT: Record<ImageSize, string> = { "1024x1024": "1:1", "1024x1536": "2:
 
 /** Generates one image and returns it as PNG (Shopify publishing and the Library expect PNG for AI images). */
 export async function generateImage(prompt: string, size: ImageSize, source: ImageSource | null): Promise<Buffer> {
+  if (imageProvider() === "cloudflare") return cloudflareImage(prompt, size, source);
 
-  if (mediaProvider() === "openai") {
+  if (imageProvider() === "openai") {
     const ai = openai();
     const b64 = source
       ? (await ai.images.edit({ model: env.imageModel, image: await toFile(source.data, "product.png", { type: source.mimeType }), prompt, size })).data?.[0]?.b64_json
@@ -87,6 +104,53 @@ export async function generateImage(prompt: string, size: ImageSize, source: Ima
     throw new HttpError(502, `Gemini returned no image (${why}). Try a different prompt.`);
   }
   return sharp(Buffer.from(part.inlineData.data, "base64")).png().toBuffer();
+}
+
+// ---------- Cloudflare Workers AI (images) ----------
+
+/** FLUX.2 klein sizes for each shape (multiples of 16, kept under its pixel limit). */
+const CF_SIZE: Record<ImageSize, [number, number]> = { "1024x1024": [1024, 1024], "1024x1536": [832, 1248], "1536x1024": [1248, 832] };
+
+/** Cloudflare errors in plain words: missing keys, a bad token, the daily free allowance, a blocked prompt. */
+function cloudflareError(status: number, message: string): HttpError {
+  if (status === 401 || status === 403 || /auth|token/i.test(message))
+    return new HttpError(502, "Cloudflare rejected the API token. Check CLOUDFLARE_API_TOKEN (it needs the Workers AI permission).");
+  if (status === 429 || /limit|quota|neurons|exceeded/i.test(message))
+    return new HttpError(429, "Cloudflare Workers AI limit reached for today. Try again later or add billing in the Cloudflare dashboard.");
+  if (/nsfw|safety|flagged|moderation/i.test(message)) return new HttpError(422, "Cloudflare blocked this prompt. Change the wording and try again.");
+  return new HttpError(502, `Cloudflare image error: ${message.slice(0, 300)}`);
+}
+
+/** Makes an image with FLUX.2 klein; with a start image it edits that image (the garment stays). Returns PNG. */
+async function cloudflareImage(prompt: string, size: ImageSize, source: ImageSource | null): Promise<Buffer> {
+  const account = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
+  if (!account || !token) throw new HttpError(500, "Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to make images with Cloudflare");
+
+  const [width, height] = CF_SIZE[size];
+  const form = new FormData();
+  form.append("prompt", (source ? `Edit this image. Keep the garment exactly as it is. ${prompt}` : prompt).slice(0, 2048));
+  form.append("width", String(width));
+  form.append("height", String(height));
+  if (source) {
+    // The model takes up to 4 reference images; send one, resized so the upload stays small.
+    const ref = await sharp(source.data).resize(1024, 1024, { fit: "inside", withoutEnlargement: true }).png().toBuffer();
+    form.append("input_image_0", new Blob([new Uint8Array(ref)], { type: "image/png" }), "source.png");
+  }
+
+  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${cloudflareImageModel()}`;
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form, signal: AbortSignal.timeout(120_000) });
+  } catch (e) {
+    throw new HttpError(504, `Cloudflare did not answer in time (${(e as Error).message}). Try again.`);
+  }
+  const json = (await res.json().catch(() => ({}))) as { success?: boolean; result?: { image?: string }; errors?: { message?: string }[] };
+  const image = json.result?.image;
+  if (!res.ok || json.success === false || !image) {
+    throw cloudflareError(res.status, json.errors?.map((e) => e.message).filter(Boolean).join("; ") || `HTTP ${res.status}, no image returned`);
+  }
+  return sharp(Buffer.from(image, "base64")).png().toBuffer();
 }
 
 // ---------- video ----------
