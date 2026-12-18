@@ -299,15 +299,17 @@ model PreOrder {
   @@index([conversationId])
 }
 
-// Functional needs and the garment solution for each (need -> solution map from the 16 Dec meeting).
+// Functional needs from Qiyafa's Functional Needs List (Needs tab; Need IDs are the codes).
 // Each product gets at most one live image and one live video per need; Noor shows those instead of generating new ones.
 model Need {
   id        String   @id @default(cuid())
-  code      String   @unique // slug used in media keywords, e.g. "hidden-zipper"
-  label     String // the solution shown in the portal and chat, e.g. "Hidden zipper"
+  code      String   @unique // Need ID from the Functional Needs List (e.g. "seated"); never renamed, it is in media keywords
+  label     String // the need, e.g. "Dressing while seated"
   labelAr   String   @default("")
-  helpsWith String   @default("") // who it helps, e.g. "Weak hands, dressing with help"
-  prompt    String   @default("") // what the AI image/video must show
+  helpsWith String   @default("") // user groups it helps, e.g. "Wheelchair; Older; Carers"
+  category  String   @default("") // body function from the Functional Needs List, e.g. "Mobility; Dignity/faith"
+  tasks     String   @default("") // dressing tasks, e.g. "Put on; Take off"
+  prompt    String   @default("") // what the clothing must achieve; the AI image/video shows it
   keywords  String   @default("") // comma separated words shoppers use, e.g. "zip, zipper, hidden zip"
   sortOrder Int      @default(0)
   active    Boolean  @default(true)

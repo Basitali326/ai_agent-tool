@@ -62,7 +62,7 @@ export type LibrarySummary = {
   total: number; totalSize: number; kinds: Partial<Record<MediaKind, number>>; folders: { name: string; count: number }[]; driver: "local" | "blob";
 };
 export type Need = {
-  id: string; code: string; label: string; labelAr: string; helpsWith: string; prompt: string; keywords: string;
+  id: string; code: string; label: string; labelAr: string; helpsWith: string; category: string; tasks: string; prompt: string; keywords: string;
   sortOrder: number; active: boolean; media?: Partial<Record<string, number>>;
 };
 export type MediaCounts = Partial<Record<"APPROVED" | "PENDING" | "GENERATING" | "REJECTED" | "FAILED", number>>;

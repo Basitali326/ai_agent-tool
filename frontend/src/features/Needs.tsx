@@ -3,14 +3,16 @@ import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
 import type { Need } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
+import { filterNeeds, needCategories } from "@/lib/needs";
 
-type Draft = Pick<Need, "label" | "labelAr" | "helpsWith" | "prompt" | "keywords" | "sortOrder" | "active">;
-const EMPTY: Draft = { label: "", labelAr: "", helpsWith: "", prompt: "", keywords: "", sortOrder: 100, active: true };
+type Draft = Pick<Need, "label" | "labelAr" | "helpsWith" | "category" | "tasks" | "prompt" | "keywords" | "sortOrder" | "active"> & { code?: string };
+const EMPTY: Draft = { code: "", label: "", labelAr: "", helpsWith: "", category: "", tasks: "", prompt: "", keywords: "", sortOrder: 1010, active: true };
 
 function NeedForm({ initial, onSave, onCancel, busy }: { initial: Draft; onSave: (d: Draft) => void; onCancel?: () => void; busy: boolean }) {
   const [d, setD] = useState(initial);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const id = initial.label || "new";
+  const isNew = initial.code === "";
   return (
     <form
       className="grid gap-3 sm:grid-cols-2"
@@ -19,21 +21,35 @@ function NeedForm({ initial, onSave, onCancel, busy }: { initial: Draft; onSave:
         onSave(d);
       }}
     >
+      {isNew && (
+        <div>
+          <label htmlFor={`c-${id}`} className="label">Need ID (from the Functional Needs List, never changed later)</label>
+          <input id={`c-${id}`} className="input" maxLength={60} placeholder="e.g. seated" value={d.code} onChange={(e) => set("code", e.target.value)} />
+        </div>
+      )}
       <div>
-        <label htmlFor={`l-${id}`} className="label">Solution (shown to staff and shoppers)</label>
-        <input id={`l-${id}`} className="input" required minLength={2} maxLength={80} placeholder="Hidden zipper" value={d.label} onChange={(e) => set("label", e.target.value)} />
+        <label htmlFor={`l-${id}`} className="label">Need</label>
+        <input id={`l-${id}`} className="input" required minLength={2} maxLength={80} placeholder="Dressing while seated" value={d.label} onChange={(e) => set("label", e.target.value)} />
       </div>
       <div>
         <label htmlFor={`a-${id}`} className="label">Arabic name</label>
         <input id={`a-${id}`} dir="rtl" className="input" maxLength={80} value={d.labelAr} onChange={(e) => set("labelAr", e.target.value)} />
       </div>
-      <div className="sm:col-span-2">
-        <label htmlFor={`h-${id}`} className="label">Helps with (the need)</label>
-        <input id={`h-${id}`} className="input" maxLength={200} placeholder="Weak hands or grip" value={d.helpsWith} onChange={(e) => set("helpsWith", e.target.value)} />
+      <div>
+        <label htmlFor={`h-${id}`} className="label">User group</label>
+        <input id={`h-${id}`} className="input" maxLength={200} placeholder="Wheelchair; Older; Carers" value={d.helpsWith} onChange={(e) => set("helpsWith", e.target.value)} />
+      </div>
+      <div>
+        <label htmlFor={`f-${id}`} className="label">Body function</label>
+        <input id={`f-${id}`} className="input" maxLength={120} placeholder="Mobility" value={d.category} onChange={(e) => set("category", e.target.value)} />
       </div>
       <div className="sm:col-span-2">
-        <label htmlFor={`p-${id}`} className="label">What the AI image/video must show</label>
-        <textarea id={`p-${id}`} rows={2} className="input" maxLength={1000} value={d.prompt} onChange={(e) => set("prompt", e.target.value)} />
+        <label htmlFor={`t-${id}`} className="label">Dressing task</label>
+        <input id={`t-${id}`} className="input" maxLength={200} placeholder="Put on; Take off" value={d.tasks} onChange={(e) => set("tasks", e.target.value)} />
+      </div>
+      <div className="sm:col-span-2">
+        <label htmlFor={`p-${id}`} className="label">What the clothing must achieve (the AI image/video shows this)</label>
+        <textarea id={`p-${id}`} rows={3} className="input" maxLength={1500} value={d.prompt} onChange={(e) => set("prompt", e.target.value)} />
       </div>
       <div className="sm:col-span-2">
         <label htmlFor={`k-${id}`} className="label">Words shoppers use (comma separated, English and Arabic): Noor matches these</label>
@@ -63,6 +79,8 @@ export default function Needs() {
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ text: "", ok: false });
+  const [find, setFind] = useState("");
+  const [category, setCategory] = useState("");
 
   async function save(id: string | null, d: Draft) {
     setBusy(true);
@@ -91,7 +109,7 @@ export default function Needs() {
 
   return (
     <>
-      <PageHeader title="Needs" sub="Each need maps to a garment solution. Every product gets one image and one video per need, and Noor shows them when a shopper asks.">
+      <PageHeader title="Needs" sub="Qiyafa Functional Needs List. Every product gets one image and one video per need, and Noor shows them when a shopper asks.">
         <button className="btn-primary shrink-0" onClick={() => setEditing("new")}>Add need</button>
       </PageHeader>
       <Alert msg={error || (msg.ok ? "" : msg.text)} />
@@ -101,11 +119,21 @@ export default function Needs() {
           <NeedForm initial={EMPTY} busy={busy} onSave={(d) => save(null, d)} onCancel={() => setEditing(null)} />
         </div>
       )}
+      {data && (
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <input type="search" aria-label="Search needs" className="input max-w-72" placeholder="Search name, ID, user group…" value={find} onChange={(e) => setFind(e.target.value)} />
+          <select aria-label="Body function" className="input w-auto" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">All body functions</option>
+            {needCategories(data).map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <p className="ml-auto text-xs text-slate-500">{filterNeeds(data, category, find).length} of {data.length} needs</p>
+        </div>
+      )}
       {!data ? (
         <PageSkeleton />
       ) : (
         <ul className="space-y-3">
-          {data.map((n) => (
+          {filterNeeds(data, category, find).map((n) => (
             <li key={n.id} className={`card ${n.active ? "" : "opacity-60"}`}>
               {editing === n.id ? (
                 <NeedForm initial={n} busy={busy} onSave={(d) => save(n.id, d)} onCancel={() => setEditing(null)} />
@@ -115,8 +143,10 @@ export default function Needs() {
                     <p className="font-medium">
                       {n.label} {n.labelAr && <span className="text-slate-500" dir="rtl">· {n.labelAr}</span>} {!n.active && <span className="text-xs text-slate-500">(off)</span>}
                     </p>
-                    <p className="text-sm text-slate-600">{n.helpsWith}</p>
-                    <p className="mt-1 text-xs text-slate-500">Keyword code: <code>{n.code}</code> · {n.media?.APPROVED ?? 0} approved · {n.media?.PENDING ?? 0} waiting</p>
+                    <p className="text-sm text-slate-600">{n.prompt}</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      ID <code>{n.code}</code>{n.category && ` · ${n.category}`}{n.helpsWith && ` · For: ${n.helpsWith}`} · {n.media?.APPROVED ?? 0} approved · {n.media?.PENDING ?? 0} waiting
+                    </p>
                   </div>
                   <div className="flex gap-2">
                     <button className="btn-ghost" onClick={() => setEditing(n.id)}>Edit</button>

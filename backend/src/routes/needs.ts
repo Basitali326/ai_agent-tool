@@ -11,7 +11,9 @@ const body = z.object({
   label: z.string().trim().min(2).max(80),
   labelAr: z.string().trim().max(80).default(""),
   helpsWith: z.string().trim().max(200).default(""),
-  prompt: z.string().trim().max(1000).default(""),
+  category: z.string().trim().max(120).default(""),
+  tasks: z.string().trim().max(200).default(""),
+  prompt: z.string().trim().max(1500).default(""),
   keywords: z.string().trim().max(500).default(""),
   sortOrder: z.number().int().min(0).max(10000).default(0),
   active: z.boolean().default(true),
@@ -39,7 +41,9 @@ const taken = (e: unknown): never => {
 
 needs.post("/", ah(async (req, res) => {
   const b = body.parse(req.body);
-  const code = slug(b.label);
+  const { code: wanted } = z.object({ code: z.string().trim().max(60).optional() }).parse(req.body);
+  // The Need ID from the Functional Needs List when given, else made from the name.
+  const code = slug(wanted || b.label);
   if (!code) throw new HttpError(400, "Use letters or numbers in the name");
   res.status(201).json(await db.need.create({ data: { ...b, code } }).catch(taken));
 }));

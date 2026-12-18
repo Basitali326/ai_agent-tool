@@ -7,6 +7,7 @@ import type { Asset, ContentDetail, MediaFile, NeedMedia } from "@/lib/types";
 import { ACCEPT, maxMb, uploadAsset, uploadMode, type UploadMode } from "@/lib/upload";
 import { Alert, Badge, PageSkeleton } from "@/components/ui";
 import LibraryPicker from "@/components/LibraryPicker";
+import { filterNeeds, needCategories } from "@/lib/needs";
 
 type Kind = "IMAGE" | "VIDEO";
 type Settings = { notes: string; useProductImage: boolean; seconds: "4" | "8" | "12" };
@@ -95,6 +96,9 @@ export default function ContentProduct() {
   const [mode, setMode] = useState<UploadMode | null>(null);
   const [picking, setPicking] = useState<{ need: NeedMedia; kind: Kind } | null>(null);
   const [settings, setSettings] = useState<Settings>({ notes: "", useProductImage: true, seconds: "8" });
+  const [find, setFind] = useState("");
+  const [category, setCategory] = useState("");
+  const [withMedia, setWithMedia] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -141,6 +145,8 @@ export default function ContentProduct() {
 
   if (!data) return error ? <Alert msg={error} /> : <PageSkeleton />;
   const { product } = data;
+  const categories = needCategories(data.needs);
+  const needs = filterNeeds(data.needs, category, find).filter((n) => !withMedia || n.image || n.video);
   const base = { storeId: product.storeId, productId: product.id };
 
   const act: Actions = {
@@ -217,15 +223,36 @@ export default function ContentProduct() {
           {mode && <p className="text-xs text-slate-500 sm:col-span-3">Uploads: images up to {maxMb(mode, "IMAGE")} MB, videos up to {maxMb(mode, "VIDEO")} MB. Everything is saved in the Library.</p>}
         </div>
 
+        <div className="flex flex-wrap items-center gap-3">
+          <input type="search" aria-label="Search needs" className="input max-w-72" placeholder="Search needs: seated, grip, wudu…" value={find} onChange={(e) => setFind(e.target.value)} />
+          <select aria-label="Body function" className="input w-auto" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">All body functions</option>
+            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={withMedia} onChange={(e) => setWithMedia(e.target.checked)} />
+            Only needs with media
+          </label>
+          <p className="ml-auto text-xs text-slate-500">Showing {needs.length} of {data.needs.length} needs</p>
+        </div>
+
         {data.needs.length === 0 ? (
           <p className="text-sm text-slate-500">No needs yet. Add them on the <Link className="underline" href="/needs">Needs</Link> page.</p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {data.needs.map((n) => (
+            {needs.length === 0 && <li className="py-6 text-center text-sm text-slate-500">No needs match these filters.</li>}
+            {needs.map((n) => (
               <li key={n.id} className="grid gap-4 py-4 lg:grid-cols-[220px_1fr_1fr]">
                 <div>
                   <p className="font-medium text-slate-800">{n.label}</p>
-                  {n.helpsWith && <p className="text-xs text-slate-500">{n.helpsWith}</p>}
+                  <p className="text-xs text-slate-500"><code>{n.code}</code>{n.category ? ` · ${n.category}` : ""}</p>
+                  {n.helpsWith && <p className="text-xs text-slate-500">For: {n.helpsWith}</p>}
+                  {n.prompt && (
+                    <details className="mt-1 text-xs text-slate-600">
+                      <summary className="cursor-pointer text-slate-500">What it must achieve</summary>
+                      <p className="mt-1">{n.prompt}</p>
+                    </details>
+                  )}
                   {n.history > 0 && <p className="mt-1 text-xs text-slate-400">{n.history} older version(s) in Approvals</p>}
                 </div>
                 <MediaCell need={n} kind="IMAGE" act={act} />

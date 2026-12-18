@@ -41,23 +41,33 @@ export function keywordTaken(e: unknown): never {
 export function needPrompt(need: { label: string; prompt: string }, productTitle: string, extra: string, kind: "IMAGE" | "VIDEO") {
   const base =
     kind === "VIDEO"
-      ? `Short product video of the garment "${productTitle}" demonstrating its adaptive feature: ${need.label}.`
-      : `Product photo of the garment "${productTitle}" showing its adaptive feature: ${need.label}.`;
+      ? `Short product video of the garment "${productTitle}" showing how it meets this need: ${need.label}.`
+      : `Product photo of the garment "${productTitle}" showing how it meets this need: ${need.label}.`;
   return [base, need.prompt, extra.trim(), "Keep the garment's exact colour, fabric and pattern. Clean studio background, no text or logos."]
     .filter(Boolean)
     .join(" ")
     .slice(0, 3900);
 }
 
-/** Matches a shopper's words to a need by its label, code and keywords (English or Arabic). */
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** True when `term` appears in `text` as whole words (works for Arabic too). */
+const hasWords = (text: string, term: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(term)}($|[^\\p{L}\\p{N}])`, "u").test(text);
+
+/**
+ * Matches a shopper's words to a need by its keywords, label and ID (English or Arabic).
+ * An exact keyword wins; then the longest keyword found in the text; then the shortest label containing the text.
+ */
 export async function findNeed(text: string) {
-  const t = text.toLowerCase().trim();
-  if (!t) return null;
+  const t = text.toLowerCase().replace(/\s+/g, " ").trim();
+  if (t.length < 2) return null;
   const needs = await db.need.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } });
   let best: { need: (typeof needs)[number]; score: number } | null = null;
   for (const n of needs) {
-    const terms = [n.label, n.labelAr, n.code.replace(/-/g, " "), ...n.keywords.split(",")].map((k) => k.trim().toLowerCase()).filter(Boolean);
-    const score = Math.max(0, ...terms.map((k) => (t === k ? 100 : t.includes(k) || k.includes(t) ? k.length : 0)));
+    const terms = [n.label, n.labelAr, ...n.keywords.split(",")].map((k) => k.trim().toLowerCase()).filter((k) => k.length > 1);
+    const score = Math.max(
+      0,
+      ...terms.map((k) => (t === k ? 1000 : hasWords(t, k) ? 100 + k.length : t.length >= 4 && hasWords(k, t) ? (10 * t.length) / k.length : 0)),
+    );
     if (score && (!best || score > best.score)) best = { need: n, score };
   }
   return best?.need ?? null;
