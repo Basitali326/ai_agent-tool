@@ -178,7 +178,7 @@ export default function NeedStudio({
       ref={ref}
       aria-labelledby="studio-title"
       onClose={onClose}
-      className="m-auto h-[94vh] w-[min(98vw,80rem)] overflow-hidden rounded-2xl p-0 shadow-2xl backdrop:bg-slate-900/60"
+      className="m-auto h-[94dvh] max-h-[94dvh] w-[min(98vw,80rem)] max-w-[98vw] overflow-hidden rounded-2xl p-0 shadow-2xl backdrop:bg-slate-900/60"
     >
       <div className="flex h-full flex-col">
         {/* Header: the need, the Images / Videos switch, close */}
@@ -208,17 +208,19 @@ export default function NeedStudio({
           <button className="btn-ghost px-2.5 py-1" aria-label="Close" onClick={() => ref.current?.close()}>✕</button>
         </header>
 
-        <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_23rem]">
+        {/* Phones: one scrolling column. Wider: preview left, form right, each fitting the screen. */}
+        <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_minmax(18rem,23rem)] md:overflow-hidden">
           {/* Left: the selected version, then every version of this need */}
-          <section aria-label="Versions" className="flex min-h-0 flex-col bg-slate-950">
-            <div className="relative grid min-h-0 flex-1 place-items-center">
+          <section aria-label="Versions" className="flex min-h-0 min-w-0 flex-col bg-slate-950">
+            {/* The media sits absolutely in this box, so it is always scaled to fit, never cropped. */}
+            <div className="relative min-h-[45vh] flex-1 overflow-hidden md:min-h-0">
               {!selected ? (
-                <div className="max-w-sm p-8 text-center text-slate-300">
+                <div className="absolute inset-0 m-auto h-fit max-w-sm p-8 text-center text-slate-300">
                   <p className="text-base font-medium text-white">No {kind === "VIDEO" ? "video" : "image"} for this need yet</p>
                   <p className="mt-2 text-sm">The prompt on the right is ready. Generate v1, or upload a file or pick one from the Library.</p>
                 </div>
               ) : !selected.filePath ? (
-                <div className="p-8 text-center text-sm text-slate-300">
+                <div className="absolute inset-0 m-auto h-fit p-8 text-center text-sm text-slate-300">
                   {isMaking(selected) ? (
                     <>
                       <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-slate-600 border-t-white" aria-hidden="true" />
@@ -230,9 +232,9 @@ export default function NeedStudio({
                   )}
                 </div>
               ) : selected.kind === "VIDEO" ? (
-                <video key={selected.id} src={fileUrl(selected)} controls playsInline className="max-h-full w-full" />
+                <video key={selected.id} src={fileUrl(selected)} controls playsInline preload="metadata" className="absolute inset-0 h-full w-full object-contain" />
               ) : (
-                <img key={selected.id} src={fileUrl(selected)} alt={selected.title || need.label} className="max-h-full max-w-full object-contain" />
+                <img key={selected.id} src={fileUrl(selected)} alt={selected.title || need.label} className="absolute inset-0 h-full w-full object-contain" />
               )}
               {selected && (
                 <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
@@ -287,7 +289,7 @@ export default function NeedStudio({
           </section>
 
           {/* Right: make a new version, then review the selected one */}
-          <aside className="flex min-h-0 flex-col overflow-y-auto">
+          <aside className="flex min-h-0 min-w-0 flex-col md:overflow-y-auto">
             <div className="space-y-4 p-5">
               <div>
                 <div className="flex items-baseline justify-between">
