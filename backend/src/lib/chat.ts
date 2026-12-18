@@ -350,7 +350,8 @@ async function showMedia(storeId: string, productId: string, needText: string, c
     const other = needsWithMedia.length ? ` Saved media exists for: ${needsWithMedia.join(", ")}.` : "";
     return `There is no approved photo or video of the ${need.label} on ${product.title} yet. Do not show other photos instead and do not promise to make one. Describe it in words, and offer it as a pre-order change if the piece doesn't have it.${other}`;
   }
-  const general = approved.filter((a) => !a.needId).concat(approved.filter((a) => a.needId)).slice(0, 3);
+  // Need media is only for its need: a general "show me the piece" never shows it.
+  const general = approved.filter((a) => !a.needId).slice(0, 3);
   if (!general.length) {
     // Only the main photo: show that one piece, nothing else.
     cards.push({ type: "product", id: product.id, title: product.title, handle: product.handle, price: priceOrNull(product.price), imageUrl: product.imageUrl });

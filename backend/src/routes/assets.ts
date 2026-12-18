@@ -64,10 +64,18 @@ assets.get("/:id/file", ah(async (req, res) => {
   sendStored(res, a.filePath, "private, max-age=3600");
 }));
 
+/**
+ * Approves an item. General media is published to the Shopify product gallery. Media made for a
+ * functional need is not: it is shown only for that need (Noor), never in the gallery or "How to wear".
+ */
 assets.post("/:id/approve", ah(async (req, res) => {
   const a = await get(String(req.params.id));
   if (a.status !== "PENDING" && a.status !== "REJECTED") throw new HttpError(409, `Cannot approve a ${a.status} asset`);
   if (!a.filePath) throw new HttpError(409, "Asset has no file");
+  if (a.needId) {
+    res.json(await db.asset.update({ where: { id: a.id }, data: { status: "APPROVED", publishedAt: new Date(), error: null }, include }));
+    return;
+  }
   const mediaId = await publishMedia({
     storeId: a.storeId,
     productId: a.productId,
@@ -90,10 +98,11 @@ assets.post("/:id/reject", ah(async (req, res) => {
   res.json(await db.asset.update({ where: { id: a.id }, data: { status: "REJECTED" }, include }));
 }));
 
+/** Takes an approved item back to review (and off the Shopify gallery if it is there). */
 assets.post("/:id/unpublish", ah(async (req, res) => {
   const a = await get(String(req.params.id));
-  if (a.status !== "APPROVED" || !a.shopifyMediaId) throw new HttpError(409, "Asset is not published");
-  await unpublishMedia(a.storeId, a.shopifyMediaId);
+  if (a.status !== "APPROVED") throw new HttpError(409, "Asset is not approved");
+  if (a.shopifyMediaId) await unpublishMedia(a.storeId, a.shopifyMediaId);
   res.json(
     await db.asset.update({ where: { id: a.id }, data: { status: "PENDING", shopifyMediaId: null, publishedAt: null }, include }),
   );

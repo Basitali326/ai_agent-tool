@@ -82,7 +82,8 @@ publicApi.get("/chat/:key/config", withBot, (_req, res) => {
   res.json({ name: bot.name, greeting: bot.greeting, color: bot.color, design, voice: !!env.groqKey });
 });
 
-/** What the chat shows for the product page the shopper is on: pre-questions and approved media. */
+/** What the chat shows for the product page the shopper is on: pre-questions and approved media.
+ * Media made for a functional need is left out: Noor shows it only when the shopper asks about that need. */
 publicApi.get("/chat/:key/product/:handle", withBot, ah(async (req, res) => {
   const bot: Bot = res.locals.bot;
   const product = await db.product.findFirst({
@@ -97,7 +98,7 @@ publicApi.get("/chat/:key/product/:handle", withBot, ah(async (req, res) => {
     questions = await db.productQuestion.findMany({ where: { storeId: bot.storeId, productId: null }, orderBy: order });
   const media = product
     ? await db.asset.findMany({
-        where: { storeId: bot.storeId, productId: product.id, status: "APPROVED" },
+        where: { storeId: bot.storeId, productId: product.id, status: "APPROVED", needId: null },
         orderBy: [{ kind: "desc" }, { createdAt: "desc" }], // videos first
         take: 8,
       })
