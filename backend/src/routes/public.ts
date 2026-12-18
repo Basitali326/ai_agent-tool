@@ -32,7 +32,8 @@ publicApi.get("/widget.js", (_req, res) => {
 publicApi.get("/media/:id", ah(async (req, res) => {
   const a = await db.asset.findUnique({ where: { id: String(req.params.id) } });
   if (!a?.filePath || a.status !== "APPROVED") throw new HttpError(404, "Not found");
-  sendStored(res, a.filePath, "public, max-age=86400");
+  // Browsers keep it a day; the CDN keeps it an hour so an unpublished item disappears soon.
+  sendStored(res, a.filePath, "public, max-age=86400, s-maxage=3600, stale-while-revalidate=600");
 }));
 
 export const allowedOrigins = (shopDomain: string, extra: string) => [

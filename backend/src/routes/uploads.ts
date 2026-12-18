@@ -12,6 +12,8 @@ import { addAssetToLibrary } from "../lib/library.js";
 import { claimKeyword, keywordTaken } from "../lib/needs.js";
 import { checkType, virusScan } from "../lib/ingest.js";
 import { readStored, removeStored } from "../lib/storage.js";
+import { takeQuota } from "../lib/quota.js";
+import { contentChanged } from "../lib/jobs.js";
 
 export const uploads = Router();
 
@@ -41,17 +43,20 @@ async function checkProduct(storeId: string, productId: string) {
   if (!p) throw new HttpError(404, "Product not found for this store; sync products first");
 }
 
-async function createAsset(m: z.infer<typeof meta>, filePath: string, fileName: string) {
+async function createAsset(m: z.infer<typeof meta>, filePath: string, fileName: string, userId: string | undefined) {
   const { keyword, need } = await claimKeyword(m.productId, m.needId, m.kind);
-  return db.asset
+  await takeQuota(userId, "UPLOAD");
+  const asset = await db.asset
     .create({
       data: {
         kind: m.kind, source: "UPLOAD", storeId: m.storeId, productId: m.productId,
         title: m.title || need?.label || "", prompt: m.title || fileName, model: "upload", status: "PENDING", filePath,
-        needId: need?.id ?? null, keyword,
+        needId: need?.id ?? null, keyword, createdById: userId ?? null,
       },
     })
     .catch(keywordTaken);
+  contentChanged();
+  return asset;
 }
 
 uploads.get("/mode", (_req, res) => {
@@ -67,7 +72,7 @@ uploads.post("/blob", ah(async (req, res) => {
     onBeforeGenerateToken: async (_pathname, clientPayload) => {
       const m = meta.parse(JSON.parse(clientPayload ?? "{}"));
       await checkProduct(m.storeId, m.productId);
-      await claimKeyword(m.productId, m.needId, m.kind); // fail early if this need already has one
+      await claimKeyword(m.productId, m.needId, m.kind); // fail early if this need can't take another one
       return {
         allowedContentTypes: [...TYPES[m.kind]],
         maximumSizeInBytes: m.kind === "VIDEO" ? MAX_VIDEO : MAX_IMAGE,
@@ -99,7 +104,7 @@ uploads.post("/register", ah(async (req, res) => {
     await removeStored(b.url).catch(() => undefined);
     throw e;
   }
-  const asset = await createAsset(b, b.url, b.fileName);
+  const asset = await createAsset(b, b.url, b.fileName, req.user?.id);
   await addAssetToLibrary(asset, { mimeType, size: data.length, name: b.title || b.fileName, data, scanStatus });
   res.status(201).json(asset);
 }));
@@ -119,7 +124,7 @@ uploads.post(
     checkType(data, type);
     const scanStatus = await virusScan(data);
     await checkProduct(m.storeId, m.productId);
-    const asset = await createAsset(m, "", String(req.get("x-file-name") ?? ""));
+    const asset = await createAsset(m, "", String(req.get("x-file-name") ?? ""), req.user?.id);
     const filePath = await saveFile(m.kind === "VIDEO" ? "videos" : "images", `${asset.id}.${EXT[type]}`, data, type);
     const saved = await db.asset.update({ where: { id: asset.id }, data: { filePath } });
     await addAssetToLibrary(saved, { mimeType: type, size: data.length, data, scanStatus, name: m.title || String(req.get("x-file-name") ? decodeURIComponent(String(req.get("x-file-name"))) : "") });

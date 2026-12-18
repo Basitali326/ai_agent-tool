@@ -3,8 +3,10 @@ import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
 import type { Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
+import { useConfirm } from "@/components/ConfirmDialog";
 
 export default function Stores() {
+  const confirm = useConfirm();
   const { data, error, reload } = useLoad(useCallback(() => api<Store[]>("/stores"), []));
   const empty = { name: "", shopDomain: "", token: "", clientId: "", clientSecret: "" };
   const [form, setForm] = useState(empty);
@@ -113,7 +115,7 @@ export default function Stores() {
               <button
                 className="btn-danger"
                 disabled={!!busy}
-                onClick={() => confirm(`Remove ${s.name}? Its generated assets are deleted from the portal (not from Shopify).`) && run(`d${s.id}`, async () => (await api(`/stores/${s.id}`, { method: "DELETE" }), "Store removed."))}
+                onClick={async () => (await confirm({ title: `Remove ${s.name}?`, body: "Its generated assets are deleted from the portal (not from Shopify).", confirmLabel: "Remove", danger: true })) && run(`d${s.id}`, async () => (await api(`/stores/${s.id}`, { method: "DELETE" }), "Store removed."))}
               >
                 Remove
               </button>

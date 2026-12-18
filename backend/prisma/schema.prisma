@@ -82,7 +82,7 @@ model Asset {
   productId      String
   prompt         String
   model          String
-  status         String    @default("PENDING")
+  status         String    @default("PENDING") // QUEUED -> GENERATING -> PENDING -> APPROVED | REJECTED, or FAILED
   filePath       String? // Vercel Blob URL (or uploads/ path in local dev without Blob)
   openaiJobId    String? // Sora video id
   error          String?
@@ -95,12 +95,28 @@ model Asset {
   feedback       Feedback[]
   libraryFile    MediaFile?
   needId         String? // the functional need this media shows (hidden zipper, velcro...)
-  keyword        String?   @unique // product-handle + need + kind, e.g. "pearl-vine-hidden-zipper-image"; one live item per keyword
+  keyword        String?   @unique // product-handle + need + kind (+ number), e.g. "pearl-vine-grip-image-2"; never reused
   need           Need?     @relation(fields: [needId], references: [id], onDelete: SetNull)
+  isMain         Boolean   @default(false) // the one image / video Noor shows for this product + need
+  reviewNote     String    @default("") // the reviewer's note on approve / reject
+  createdById    String? // who asked for it (daily quota refunds)
+  jobInput       Json? // queued generation settings: size, seconds, useProductImage
+  lockedAt       DateTime? // when a worker took the queued job
 
   @@index([status])
   @@index([productId, status])
   @@index([productId, needId])
+  @@index([status, lockedAt])
+}
+
+// Per user, per day (Asia/Dubai) counters for the daily caps on AI generation and uploads.
+model Usage {
+  userId String
+  day    String // YYYY-MM-DD
+  action String // IMAGE | VIDEO | UPLOAD
+  count  Int    @default(0)
+
+  @@id([userId, day, action])
 }
 
 // Pre-written questions shown as tap-to-ask chips in the chat. productId null = default for every product.

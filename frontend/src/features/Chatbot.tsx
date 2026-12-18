@@ -7,8 +7,10 @@ import ChatWindow from "@/components/ChatWindow";
 import DesignControls from "@/components/DesignControls";
 import WidgetMock from "@/components/WidgetMock";
 import QuestionsEditor from "@/components/QuestionsEditor";
+import { useConfirm } from "@/components/ConfirmDialog";
 
 export default function Chatbot() {
+  const confirm = useConfirm();
   const stores = useLoad(useCallback(() => api<Store[]>("/stores"), []));
   const [storeId, setStoreId] = useState("");
   const [bot, setBot] = useState<Bot | null>(null);
@@ -46,7 +48,7 @@ export default function Chatbot() {
   }
 
   async function rotate() {
-    if (!confirm("Create a new key? The old embed code stops working.")) return;
+    if (!(await confirm({ title: "Create a new key?", body: "The old embed code stops working.", confirmLabel: "Create key", danger: true }))) return;
     const r = await api<Bot>(`/chatbot/store/${storeId}/rotate-key`, { method: "POST" });
     setBot((b) => (b ? { ...b, publicKey: r.publicKey } : b));
   }

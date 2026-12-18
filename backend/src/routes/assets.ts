@@ -1,4 +1,5 @@
-// Approval queue: approve publishes to the Shopify product, reject keeps history.
+// Approval queue: approve (general media goes to the Shopify product), reject keeps history.
+// Need media is approved for its need only, and one approved item per need + kind is the main one.
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "../lib/db.js";
@@ -6,6 +7,8 @@ import { ah, HttpError } from "../lib/http.js";
 import { sendStored } from "../lib/files.js";
 import { publishMedia, unpublishMedia } from "../lib/shopify.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
+import { ensureMain, setMain } from "../lib/needs.js";
+import { contentChanged } from "../lib/jobs.js";
 
 export const assets = Router();
 
@@ -34,12 +37,14 @@ assets.get("/", ah(async (req, res) => {
       source: z.enum(["AI", "UPLOAD"]).optional(),
       storeId: z.string().optional(),
       productId: z.string().optional(),
+      needId: z.string().optional(),
     })
     .and(pageQuery)
     .parse(req.query);
   const where = {
     ...(q.storeId ? { storeId: q.storeId } : {}),
     ...(q.productId ? { productId: q.productId } : {}),
+    ...(q.needId ? { needId: q.needId } : {}),
     ...(q.kind ? { kind: q.kind } : {}),
     ...(q.source ? { source: q.source } : {}),
     ...(q.status ? { status: { in: q.status.split(",") } } : {}),
@@ -61,19 +66,33 @@ async function get(id: string) {
 assets.get("/:id/file", ah(async (req, res) => {
   const a = await get(String(req.params.id));
   if (!a.filePath) throw new HttpError(404, "No file yet");
-  sendStored(res, a.filePath, "private, max-age=3600");
+  // An item's file never changes (a new take is a new item), so the browser may keep it.
+  sendStored(res, a.filePath, "private, max-age=31536000, immutable");
 }));
 
 /**
  * Approves an item. General media is published to the Shopify product gallery. Media made for a
  * functional need is not: it is shown only for that need (Noor), never in the gallery or "How to wear".
  */
+const reviewBody = z.object({ note: z.string().trim().max(1000).optional() });
+/** The review note is kept when none is sent. */
+const noteData = (note: string | undefined) => (note === undefined ? {} : { reviewNote: note });
+
+/** Reloads an item after a change, and clears cached lists. */
+async function changed(id: string) {
+  contentChanged();
+  return db.asset.findUniqueOrThrow({ where: { id }, include });
+}
+
 assets.post("/:id/approve", ah(async (req, res) => {
+  const { note } = reviewBody.parse(req.body ?? {});
   const a = await get(String(req.params.id));
   if (a.status !== "PENDING" && a.status !== "REJECTED") throw new HttpError(409, `Cannot approve a ${a.status} asset`);
   if (!a.filePath) throw new HttpError(409, "Asset has no file");
   if (a.needId) {
-    res.json(await db.asset.update({ where: { id: a.id }, data: { status: "APPROVED", publishedAt: new Date(), error: null }, include }));
+    await db.asset.update({ where: { id: a.id }, data: { status: "APPROVED", publishedAt: new Date(), error: null, ...noteData(note) } });
+    await ensureMain(a.productId, a.needId, a.kind);
+    res.json(await changed(a.id));
     return;
   }
   const mediaId = await publishMedia({
@@ -83,19 +102,25 @@ assets.post("/:id/approve", ah(async (req, res) => {
     filePath: a.filePath,
     alt: a.title || a.prompt,
   });
-  res.json(
-    await db.asset.update({
-      where: { id: a.id },
-      data: { status: "APPROVED", shopifyMediaId: mediaId, publishedAt: new Date(), error: null },
-      include,
-    }),
-  );
+  await db.asset.update({
+    where: { id: a.id },
+    data: { status: "APPROVED", shopifyMediaId: mediaId, publishedAt: new Date(), error: null, ...noteData(note) },
+  });
+  res.json(await changed(a.id));
 }));
 
 assets.post("/:id/reject", ah(async (req, res) => {
+  const { note } = reviewBody.parse(req.body ?? {});
   const a = await get(String(req.params.id));
   if (a.status !== "PENDING") throw new HttpError(409, `Cannot reject a ${a.status} asset`);
-  res.json(await db.asset.update({ where: { id: a.id }, data: { status: "REJECTED" }, include }));
+  await db.asset.update({ where: { id: a.id }, data: { status: "REJECTED", ...noteData(note) } });
+  res.json(await changed(a.id));
+}));
+
+/** Makes an approved need item the main one Noor shows for its need. */
+assets.post("/:id/main", ah(async (req, res) => {
+  await setMain(String(req.params.id));
+  res.json(await changed(String(req.params.id)));
 }));
 
 /** Takes an approved item back to review (and off the Shopify gallery if it is there). */
@@ -103,23 +128,33 @@ assets.post("/:id/unpublish", ah(async (req, res) => {
   const a = await get(String(req.params.id));
   if (a.status !== "APPROVED") throw new HttpError(409, "Asset is not approved");
   if (a.shopifyMediaId) await unpublishMedia(a.storeId, a.shopifyMediaId);
-  res.json(
-    await db.asset.update({ where: { id: a.id }, data: { status: "PENDING", shopifyMediaId: null, publishedAt: null }, include }),
-  );
+  await db.asset.update({ where: { id: a.id }, data: { status: "PENDING", shopifyMediaId: null, publishedAt: null, isMain: false } });
+  await ensureMain(a.productId, a.needId, a.kind);
+  res.json(await changed(a.id));
 }));
 
-/** Title shown on the chat card. */
+/** Edits the chat card title, the saved prompt (used by the next regenerate) and the review note. */
 assets.patch("/:id", ah(async (req, res) => {
-  const { title } = z.object({ title: z.string().trim().max(80) }).parse(req.body);
+  const b = z
+    .object({ title: z.string().trim().max(80), prompt: z.string().trim().min(3).max(4000), reviewNote: z.string().trim().max(1000) })
+    .partial()
+    .parse(req.body);
   const a = await get(String(req.params.id));
-  res.json(await db.asset.update({ where: { id: a.id }, data: { title }, include }));
+  await db.asset.update({ where: { id: a.id }, data: b });
+  res.json(await changed(a.id));
 }));
 
-/** Deletes an item from the library. Published items must be unpublished first. */
+/**
+ * Deletes an item. Items on the Shopify gallery must be unpublished first; an approved need item
+ * (never on Shopify) can be deleted directly, and the next approved one becomes main.
+ * The file stays in the Library, unlinked.
+ */
 assets.delete("/:id", ah(async (req, res) => {
   const a = await get(String(req.params.id));
-  if (a.status === "APPROVED") throw new HttpError(409, "Unpublish it before deleting");
-  if (a.status === "GENERATING") throw new HttpError(409, "Wait until it finishes generating");
+  if (a.shopifyMediaId) throw new HttpError(409, "Unpublish it from Shopify before deleting");
+  if (a.status === "QUEUED" || a.status === "GENERATING") throw new HttpError(409, "Wait until it finishes generating");
   await db.asset.delete({ where: { id: a.id } });
+  await ensureMain(a.productId, a.needId, a.kind);
+  contentChanged();
   res.json({ ok: true });
 }));

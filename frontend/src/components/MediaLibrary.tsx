@@ -1,86 +1,47 @@
 "use client";
+// The studios' paged list of images or videos for a product, with review actions and the popup.
+// Items being made are polled until they finish. `refresh` bumps to reload after a new item.
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Asset, Paged } from "@/lib/types";
-import AssetGrid from "./AssetGrid";
+import { useAssetActions, useMakingPoll } from "@/lib/media";
+import { Alert } from "./ui";
 import Pagination from "./Pagination";
+import MediaCard, { CardButton } from "./media/MediaCard";
+
+const MediaPopup = dynamic(() => import("./media/MediaPopup"), { ssr: false });
 
 const STATUSES = [
   ["", "All"],
   ["PENDING", "Awaiting approval"],
-  ["APPROVED", "Published"],
-  ["REJECTED,FAILED", "Rejected"],
+  ["APPROVED", "Approved"],
+  ["REJECTED,FAILED", "Rejected / failed"],
 ] as const;
 
-/**
- * Paged library of images or videos with approve / reject / rename / delete.
- * `refresh` bumps to reload after an upload or generation.
- */
-export default function MediaLibrary({
-  kind,
-  storeId,
-  productId,
-  refresh,
-  poll,
-}: {
-  kind: "IMAGE" | "VIDEO";
-  storeId: string;
-  productId?: string;
-  refresh?: number;
-  poll?: (assets: Asset[], update: (a: Asset) => void) => (() => void) | void;
-}) {
+export default function MediaLibrary({ kind, storeId, productId, refresh }: { kind: "IMAGE" | "VIDEO"; storeId: string; productId?: string; refresh?: number }) {
   const [scope, setScope] = useState<"product" | "all">("product");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<Paged<Asset> | null>(null);
-  const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState({ text: "", ok: false });
-
-  const load = useCallback(async () => {
-    const q = new URLSearchParams({ kind, page: String(page), pageSize: "12" });
-    if (storeId) q.set("storeId", storeId);
-    if (scope === "product" && productId) q.set("productId", productId);
-    if (status) q.set("status", status);
-    try {
-      setData(await api<Paged<Asset>>(`/assets?${q}`));
-    } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
-    }
-  }, [kind, storeId, productId, scope, status, page]);
-
-  useEffect(() => {
-    load();
-  }, [load, refresh]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const qc = useQueryClient();
   useEffect(() => setPage(1), [scope, status, productId, storeId]);
 
-  const update = useCallback((a: Asset) => setData((d) => d && { ...d, items: d.items.map((x) => (x.id === a.id ? { ...x, ...a } : x)) }), []);
-  useEffect(() => (data && poll ? poll(data.items, update) : undefined), [data, poll, update]);
+  const p = new URLSearchParams({ kind, page: String(page), pageSize: "12" });
+  if (storeId) p.set("storeId", storeId);
+  if (scope === "product" && productId) p.set("productId", productId);
+  if (status) p.set("status", status);
+  const q = p.toString();
+  const { data, error } = useQuery({ queryKey: ["assets", q], queryFn: () => api<Paged<Asset>>(`/assets?${q}`), placeholderData: keepPreviousData });
 
-  async function act(a: Asset, action: "approve" | "reject" | "unpublish" | "delete" | "rename") {
-    if (action === "unpublish" && !confirm("Remove this from the Shopify product and the chat?")) return;
-    if (action === "delete" && !confirm("Delete this from the library? This can't be undone.")) return;
-    let title: string | null = null;
-    if (action === "rename") {
-      title = prompt("Title shown on the chat card:", a.title);
-      if (title === null) return;
-    }
-    setBusy(a.id);
-    setMsg({ text: "", ok: false });
-    try {
-      if (action === "delete") await api(`/assets/${a.id}`, { method: "DELETE" });
-      else if (action === "rename") await api(`/assets/${a.id}`, { method: "PATCH", json: { title } });
-      else await api(`/assets/${a.id}/${action}`, { method: "POST" });
-      setMsg({
-        text: { approve: "Published to Shopify and the chat.", reject: "Rejected.", unpublish: "Removed from Shopify and the chat.", delete: "Deleted.", rename: "Title saved." }[action],
-        ok: true,
-      });
-      await load();
-    } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
-    } finally {
-      setBusy("");
-    }
-  }
+  const reload = useCallback(() => qc.invalidateQueries({ queryKey: ["assets"] }), [qc]);
+  useEffect(() => {
+    if (refresh) reload();
+  }, [refresh, reload]);
+  const act = useAssetActions(reload);
+  const progress = useMakingPoll(data?.items ?? [], reload);
+  const opened = openId ? data?.items.find((a) => a.id === openId) : null;
 
   return (
     <section aria-label="Library">
@@ -96,36 +57,30 @@ export default function MediaLibrary({
           </select>
         </div>
       </div>
-      {msg.text && (
-        <p role={msg.ok ? "status" : "alert"} className={`mb-4 rounded-lg p-3 text-sm ${msg.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>{msg.text}</p>
-      )}
+      <Alert msg={act.message.text || error?.message || ""} tone={act.message.ok ? "ok" : "error"} />
       {!data ? (
         <div className="skeleton h-48" />
+      ) : data.items.length === 0 ? (
+        <p className="text-sm text-slate-500">Nothing here yet.</p>
       ) : (
         <>
-          <AssetGrid assets={data.items} actions={(a) => <Actions a={a} busy={busy === a.id} act={act} />} />
+          <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {data.items.map((a) => (
+              <li key={a.id} className="card space-y-1 p-2.5">
+                <MediaCard a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => setOpenId(x.id)} className="w-full">
+                  <CardButton onClick={() => setOpenId(a.id)}>Open</CardButton>
+                  {a.status === "PENDING" && <CardButton disabled={!!act.busy} onClick={() => act.approve(a)}>Approve</CardButton>}
+                  {a.status === "PENDING" && <CardButton disabled={!!act.busy} onClick={() => act.reject(a)}>Reject</CardButton>}
+                </MediaCard>
+                {a.title && <p className="truncate text-sm font-medium">{a.title}</p>}
+                <p className="truncate text-xs text-slate-500">{a.product?.title}</p>
+              </li>
+            ))}
+          </ul>
           <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
         </>
       )}
+      {opened && <MediaPopup asset={opened} act={act} onClose={() => setOpenId(null)} />}
     </section>
-  );
-}
-
-export function Actions({ a, busy, act }: { a: Asset; busy: boolean; act: (a: Asset, action: "approve" | "reject" | "unpublish" | "delete" | "rename") => void }) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {a.status === "PENDING" && (
-        <>
-          <button className="btn-primary flex-1" disabled={busy} onClick={() => act(a, "approve")}>{busy ? "Working…" : "Approve"}</button>
-          <button className="btn-ghost" disabled={busy} onClick={() => act(a, "reject")}>Reject</button>
-        </>
-      )}
-      {a.status === "REJECTED" && <button className="btn-ghost flex-1" disabled={busy} onClick={() => act(a, "approve")}>Approve anyway</button>}
-      {a.status === "APPROVED" && <button className="btn-danger flex-1" disabled={busy} onClick={() => act(a, "unpublish")}>Unpublish</button>}
-      {a.status !== "GENERATING" && <button className="btn-ghost" disabled={busy} onClick={() => act(a, "rename")}>Rename</button>}
-      {a.status !== "APPROVED" && a.status !== "GENERATING" && (
-        <button className="btn-ghost text-red-700" disabled={busy} onClick={() => act(a, "delete")} aria-label="Delete">Delete</button>
-      )}
-    </div>
   );
 }

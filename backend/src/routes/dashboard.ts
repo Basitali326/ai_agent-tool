@@ -31,7 +31,7 @@ dashboard.get("/", ah(async (_req, res) => {
       db.product.count(),
       db.asset.count({ where: { status: "PENDING" } }),
       db.asset.count({ where: { status: "APPROVED" } }),
-      db.asset.count({ where: { status: "GENERATING" } }),
+      db.asset.count({ where: { status: { in: ["QUEUED", "GENERATING"] } } }),
       db.trainingExample.count(),
       db.fineTuneJob.findFirst({ where: { active: true }, select: { fineTunedModel: true } }),
       db.conversation.count({ where: { createdAt: { gte: weekAgo } } }),

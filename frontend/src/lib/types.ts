@@ -16,6 +16,8 @@ export type Asset = {
   error: string | null; shopifyMediaId: string | null; createdAt: string; progress?: number;
   product?: { title: string; handle?: string }; store?: { name: string }; reactions?: Reactions;
   needId?: string | null; keyword?: string | null; need?: { label: string } | null;
+  /** The approved image / video Noor shows for its need. */
+  isMain?: boolean; reviewNote?: string;
 };
 export type Question = { id: string; storeId: string; productId: string | null; text: string; textAr: string; sortOrder: number };
 export type FeedbackRow = {
@@ -65,12 +67,15 @@ export type Need = {
   id: string; code: string; label: string; labelAr: string; helpsWith: string; category: string; tasks: string; prompt: string; keywords: string;
   sortOrder: number; active: boolean; media?: Partial<Record<string, number>>;
 };
-export type MediaCounts = Partial<Record<"APPROVED" | "PENDING" | "GENERATING" | "REJECTED" | "FAILED", number>>;
+export type MediaCounts = Partial<Record<"APPROVED" | "PENDING" | "QUEUED" | "GENERATING" | "REJECTED" | "FAILED", number>>;
 export type ContentProduct = Product & { media: MediaCounts };
-export type NeedMedia = Need & { image: Asset | null; video: Asset | null; history: number };
+/** A need on a product page with all of its images and videos, main first. */
+export type NeedMedia = Need & { images: Asset[]; videos: Asset[] };
 export type ContentDetail = {
   product: Product & { storeId: string; store: { id: string; name: string; shopDomain: string } };
   libraryCount: number;
+  /** How many images (and how many videos) one need can hold. */
+  perNeed: number;
   needs: NeedMedia[];
   other: Asset[];
 };

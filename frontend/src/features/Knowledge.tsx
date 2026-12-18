@@ -4,6 +4,7 @@ import Pagination from "@/components/Pagination";
 import { api } from "@/lib/api";
 import type { KnowledgeDoc, Store, SyncAll } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
+import { useConfirm } from "@/components/ConfirmDialog";
 
 type Data = { cachedAnswers: number; docs: KnowledgeDoc[]; total: number; page: number; pageSize: number };
 
@@ -19,6 +20,7 @@ const toBase64 = (file: File) =>
   });
 
 export default function Knowledge() {
+  const confirm = useConfirm();
   const stores = useLoad(useCallback(() => api<Store[]>("/stores"), []));
   const [storeId, setStoreId] = useState("");
   const [data, setData] = useState<Data | null>(null);
@@ -92,8 +94,8 @@ export default function Knowledge() {
     });
   };
 
-  const remove = (d: KnowledgeDoc) => {
-    if (!confirm(`Remove "${d.title}" from the bot's knowledge?`)) return;
+  const remove = async (d: KnowledgeDoc) => {
+    if (!(await confirm({ title: `Remove "${d.title}" from the bot's knowledge?`, confirmLabel: "Remove", danger: true }))) return;
     run(d.id, async () => {
       await api(`/knowledge/${d.id}`, { method: "DELETE" });
     });

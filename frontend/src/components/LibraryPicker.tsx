@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import type { MediaFile, Paged } from "@/lib/types";
 import { useDebounced } from "./ui";
 import Pagination from "./Pagination";
+import LazyVideoFrame from "./media/LazyVideoFrame";
 
 export const libraryFileUrl = (f: { id: string; thumbLocation?: string | null }, thumb = false) =>
   `/api/library/${f.id}/file${thumb && f.thumbLocation ? "?thumb=1" : ""}`;
@@ -89,7 +90,7 @@ export default function LibraryPicker({
                   {kind === "IMAGE" ? (
                     <img src={libraryFileUrl(f, true)} alt={f.alt || f.name} loading="lazy" className="h-full w-full object-cover" />
                   ) : (
-                    <video src={`${libraryFileUrl(f)}#t=0.1`} muted preload="metadata" className="h-full w-full object-cover" />
+                    <LazyVideoFrame src={libraryFileUrl(f)} />
                   )}
                 </div>
                 <p className="truncate px-1.5 py-1 text-xs text-slate-700" title={f.name}>{f.name}</p>

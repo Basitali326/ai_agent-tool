@@ -1,40 +1,90 @@
-// Need-tagged media: each product has at most one live image and one live video per functional need.
-// The keyword (product handle + need code + kind) is unique, so the same media is reused, never made twice.
+// Need-tagged media: each product can hold several images and videos per functional need
+// (up to MEDIA_PER_NEED of each, default 6). Every item has its own unique keyword
+// (product handle + need code + kind + number) that is never reused, and one approved item
+// per product + need + kind is the "main" one that Noor shows.
+// Strict rules against paying twice: while an item for a product + need + kind is queued or
+// being made, another one cannot start, and Noor never generates media.
 import { Prisma } from "@prisma/client";
 import { db } from "./db.js";
 import { HttpError } from "./http.js";
+import { cached, invalidate } from "./cache.js";
 
-/** Statuses that block making a new one: it exists, is waiting for review, or is being made. */
-const LIVE = ["GENERATING", "PENDING", "APPROVED"];
+type Kind = "IMAGE" | "VIDEO";
 
-export const mediaKeyword = (handle: string, needCode: string, kind: "IMAGE" | "VIDEO") =>
-  `${handle}-${needCode}-${kind.toLowerCase()}`.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-+/g, "-").slice(0, 190);
+/** Statuses that count towards the per-need limit. */
+const LIVE = ["QUEUED", "GENERATING", "PENDING", "APPROVED"];
+/** Statuses of an item still being made. */
+export const MAKING = ["QUEUED", "GENERATING"];
+export const MEDIA_PER_NEED = Math.min(20, Math.max(1, Number(process.env.MEDIA_PER_NEED) || 6));
+
+const NEEDS_KEY = "needs:active";
+/** Active needs in list order, cached for 5 minutes (cleared when needs change). */
+export const activeNeeds = () =>
+  cached(NEEDS_KEY, 5 * 60_000, () => db.need.findMany({ where: { active: true }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }] }));
+export const needsChanged = () => invalidate(NEEDS_KEY);
+
+export const mediaKeyword = (handle: string, needCode: string, kind: Kind, n = 1) =>
+  `${handle}-${needCode}-${kind.toLowerCase()}${n > 1 ? `-${n}` : ""}`.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-+/g, "-").slice(0, 190);
 
 /**
- * Returns the keyword for a new product + need item, or throws 409 when a live one already exists.
- * A rejected or failed one gives its keyword up (it stays in history without it).
+ * Checks that a new item may be added for this product + need + kind and returns its keyword.
+ * Throws 409 when one is still being made or the need already holds MEDIA_PER_NEED live items.
  */
-export async function claimKeyword(productId: string, needId: string | undefined | null, kind: "IMAGE" | "VIDEO") {
+export async function claimKeyword(productId: string, needId: string | undefined | null, kind: Kind) {
   if (!needId) return { keyword: null, need: null };
-  const [product, need] = await Promise.all([
+  const [product, need, items] = await Promise.all([
     db.product.findUnique({ where: { id: productId }, select: { handle: true } }),
     db.need.findUnique({ where: { id: needId } }),
+    db.asset.findMany({ where: { productId, needId, kind }, select: { status: true, keyword: true } }),
   ]);
   if (!product) throw new HttpError(404, "Product not found");
   if (!need || !need.active) throw new HttpError(404, "Need not found");
-  const keyword = mediaKeyword(product.handle, need.code, kind);
-  const existing = await db.asset.findUnique({ where: { keyword }, select: { id: true, status: true } });
-  if (existing && LIVE.includes(existing.status))
-    throw new HttpError(409, `This product already has a ${kind === "VIDEO" ? "video" : "image"} for "${need.label}" (${keyword}). It is reused, not made again. Reject or delete it first to make a new one.`);
-  if (existing) await db.asset.update({ where: { id: existing.id }, data: { keyword: null } });
-  return { keyword, need };
+  const noun = kind === "VIDEO" ? "video" : "image";
+  if (items.some((a) => MAKING.includes(a.status)))
+    throw new HttpError(409, `An ${noun} for "${need.label}" is still being made for this product. Wait for it to finish.`);
+  if (items.filter((a) => LIVE.includes(a.status)).length >= MEDIA_PER_NEED)
+    throw new HttpError(409, `"${need.label}" already has ${MEDIA_PER_NEED} ${noun}s for this product. Delete or reject one first.`);
+  // Next free number: keywords are never reused, so a deleted item's number is skipped too.
+  const used = new Set(items.map((a) => a.keyword).filter(Boolean));
+  let n = items.length + 1;
+  while (used.has(mediaKeyword(product.handle, need.code, kind, n))) n++;
+  return { keyword: mediaKeyword(product.handle, need.code, kind, n), need };
 }
 
-/** Turns a lost race on the unique keyword into the same 409 as claimKeyword. */
+/** Turns a lost race on the unique keyword into a 409. */
 export function keywordTaken(e: unknown): never {
   if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
     throw new HttpError(409, "Another item for this product and need was just created. Refresh the page.");
   throw e;
+}
+
+/** Makes `assetId` the main item of its product + need + kind (it must be approved). */
+export async function setMain(assetId: string) {
+  const a = await db.asset.findUnique({ where: { id: assetId }, select: { id: true, productId: true, needId: true, kind: true, status: true } });
+  if (!a) throw new HttpError(404, "Asset not found");
+  if (!a.needId) throw new HttpError(400, "Only need media has a main item");
+  if (a.status !== "APPROVED") throw new HttpError(409, "Approve it before making it the main one");
+  await db.$transaction([
+    db.asset.updateMany({ where: { productId: a.productId, needId: a.needId, kind: a.kind, isMain: true, NOT: { id: a.id } }, data: { isMain: false } }),
+    db.asset.update({ where: { id: a.id }, data: { isMain: true } }),
+  ]);
+}
+
+/**
+ * Keeps exactly one main item when approved ones exist: after an approve, unpublish, reject or
+ * delete, the newest approved item becomes main if none is (or the main one is no longer approved).
+ */
+export async function ensureMain(productId: string, needId: string | null, kind: string) {
+  if (!needId) return;
+  const items = await db.asset.findMany({
+    where: { productId, needId, kind },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, status: true, isMain: true },
+  });
+  const stale = items.filter((a) => a.isMain && a.status !== "APPROVED").map((a) => a.id);
+  if (stale.length) await db.asset.updateMany({ where: { id: { in: stale } }, data: { isMain: false } });
+  const approved = items.filter((a) => a.status === "APPROVED");
+  if (approved.length && !approved.some((a) => a.isMain)) await setMain(approved[0].id);
 }
 
 /** The AI prompt for a need: what the need must show, on this exact garment, plus the admin's own notes. */
@@ -60,7 +110,7 @@ const hasWords = (text: string, term: string) => new RegExp(`(^|[^\\p{L}\\p{N}])
 export async function findNeed(text: string) {
   const t = text.toLowerCase().replace(/\s+/g, " ").trim();
   if (t.length < 2) return null;
-  const needs = await db.need.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } });
+  const needs = await activeNeeds();
   let best: { need: (typeof needs)[number]; score: number } | null = null;
   for (const n of needs) {
     const terms = [n.label, n.labelAr, ...n.keywords.split(",")].map((k) => k.trim().toLowerCase()).filter((k) => k.length > 1);

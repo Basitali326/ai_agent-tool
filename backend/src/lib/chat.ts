@@ -333,7 +333,7 @@ async function showMedia(storeId: string, productId: string, needText: string, c
   shown.add(product.id);
   const approved = await db.asset.findMany({
     where: { storeId, productId: product.id, status: "APPROVED" },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ isMain: "desc" }, { createdAt: "desc" }],
     include: { need: { select: { label: true } } },
   });
   const needsWithMedia = [...new Set(approved.map((a) => a.need?.label).filter(Boolean))];
@@ -342,7 +342,8 @@ async function showMedia(storeId: string, productId: string, needText: string, c
   };
   const need = needText ? await findNeed(needText) : null;
   if (need) {
-    const forNeed = approved.filter((a) => a.needId === need.id).slice(0, 2);
+    // The main image and the main video of that need (main items come first in `approved`).
+    const forNeed = ["IMAGE", "VIDEO"].map((k) => approved.find((a) => a.needId === need.id && a.kind === k)).filter((a) => !!a);
     if (forNeed.length) {
       push(forNeed);
       return `Shown the saved ${forNeed.map((a) => (a.kind === "VIDEO" ? "video" : "photo")).join(" and ")} of ${product.title} with the ${need.label}.`;

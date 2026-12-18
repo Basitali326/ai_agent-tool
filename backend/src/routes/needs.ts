@@ -1,11 +1,18 @@
-// Functional needs (need -> solution map). Each need can have one image and one video per product.
+// Functional needs (need -> solution map). Each need can have several images and videos per product.
 import { Router } from "express";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
+import { needsChanged } from "../lib/needs.js";
 
 export const needs = Router();
+
+// Any change to a need clears the cached list of active needs (Content pages, Noor).
+needs.use((req, res, next) => {
+  if (req.method !== "GET") res.on("finish", needsChanged);
+  next();
+});
 
 const body = z.object({
   label: z.string().trim().min(2).max(80),

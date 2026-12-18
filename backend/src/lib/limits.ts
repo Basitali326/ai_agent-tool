@@ -7,5 +7,5 @@ const opts = { windowMs: 60_000, standardHeaders: true, legacyHeaders: false } a
 /** Every admin API call: generous, stops a stuck page from hammering the database. */
 export const adminLimiter = rateLimit({ ...opts, limit: 300, message: { error: "Too many requests, slow down for a minute." } });
 
-/** Calls that spend AI credits (image/video generation, chat preview, model test, fine-tune). */
+/** Calls that spend AI credits (chat preview, model test, fine-tune). Generation has its own per-user limits in quota.ts. */
 export const aiLimiter = rateLimit({ ...opts, limit: 20, message: { error: "Too many AI requests, try again in a minute." } });

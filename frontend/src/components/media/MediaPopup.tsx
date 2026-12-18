@@ -1,0 +1,121 @@
+"use client";
+// The review popup for one item: watch the video (or see the image full size), edit the title
+// and prompt, regenerate, write a review note, then approve or reject. Loaded only when opened.
+import { useEffect, useRef, useState } from "react";
+import type { Asset } from "@/lib/types";
+import { fileUrl, isMaking, noun, type AssetActions } from "@/lib/media";
+import StatusBadge from "./StatusBadge";
+
+export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act: AssetActions; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [a, setA] = useState(asset);
+  const [title, setTitle] = useState(asset.title);
+  const [prompt, setPrompt] = useState(asset.prompt);
+  const [note, setNote] = useState(asset.reviewNote ?? "");
+
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  // Follow outside updates (polling) of the same item.
+  useEffect(() => setA(asset), [asset]);
+
+  const busy = act.busy === a.id;
+  const edited = title !== a.title || prompt !== a.prompt || note !== (a.reviewNote ?? "");
+  const ai = a.source === "AI";
+  const keep = (out: Asset | null) => out && setA((cur) => ({ ...cur, ...out }));
+  const saveEdits = async () => keep(await act.save(a, { title, prompt, reviewNote: note }));
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="media-popup-title"
+      onClose={onClose}
+      className="m-auto max-h-[92vh] w-[min(96vw,64rem)] overflow-hidden rounded-2xl p-0 shadow-2xl backdrop:bg-slate-900/60"
+    >
+      <div className="grid max-h-[92vh] md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <div className="grid min-h-64 place-items-center bg-slate-950">
+          {!a.filePath ? (
+            <p className="p-6 text-sm text-slate-300">{isMaking(a) ? "Still being made…" : a.error ?? "No file"}</p>
+          ) : a.kind === "VIDEO" ? (
+            <video key={a.id} src={fileUrl(a)} controls autoPlay playsInline className="max-h-[92vh] w-full" />
+          ) : (
+            <img src={fileUrl(a)} alt={a.title || a.prompt} className="max-h-[92vh] w-full object-contain" />
+          )}
+        </div>
+
+        <div className="flex max-h-[92vh] flex-col overflow-y-auto">
+          <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-4">
+            <div className="min-w-0 space-y-1">
+              <h2 id="media-popup-title" className="truncate text-base font-semibold">
+                {a.need?.label ?? a.product?.title ?? `Untitled ${noun(a)}`}
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge s={a.status} />
+                {a.isMain && <span className="rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">★ Main</span>}
+                <span className="text-xs text-slate-500">{a.source === "AI" ? `AI · ${a.model}` : "Uploaded"} · {new Date(a.createdAt).toLocaleString()}</span>
+              </div>
+              {a.keyword && <code className="block truncate text-[11px] text-slate-500">{a.keyword}</code>}
+            </div>
+            <button className="btn-ghost px-2.5 py-1" aria-label="Close" onClick={() => ref.current?.close()}>✕</button>
+          </div>
+
+          <div className="flex-1 space-y-4 p-4">
+            <div>
+              <label htmlFor="mp-title" className="label">Title shown in the chat</label>
+              <input id="mp-title" className="input" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="mp-prompt" className="label">{ai ? "Prompt" : "Description"}</label>
+              <textarea id="mp-prompt" rows={6} className="input text-sm" maxLength={4000} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+              {ai && (
+                <button className="btn-ghost mt-2 w-full" disabled={busy || prompt.trim().length < 3} onClick={() => act.regenerate(a, prompt.trim())}>
+                  ↻ Regenerate {prompt !== a.prompt ? "with this prompt" : ""}
+                </button>
+              )}
+            </div>
+            <div>
+              <label htmlFor="mp-note" className="label">Review note</label>
+              <textarea id="mp-note" rows={2} className="input text-sm" maxLength={1000} placeholder="What is good or wrong with it" value={note} onChange={(e) => setNote(e.target.value)} />
+            </div>
+            {a.error && !isMaking(a) && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700">{a.error}</p>}
+            {act.message.text && (
+              <p role={act.message.ok ? "status" : "alert"} className={`rounded-lg p-2 text-xs ${act.message.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
+                {act.message.text}
+              </p>
+            )}
+          </div>
+
+          <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-slate-100 bg-white p-4">
+            {(a.status === "PENDING" || a.status === "REJECTED") && (
+              <button className="btn-primary flex-1" disabled={busy} onClick={async () => keep(await act.approve(a, note))}>
+                {a.status === "REJECTED" ? "Approve anyway" : "Approve"}
+              </button>
+            )}
+            {a.status === "PENDING" && (
+              <button className="btn-ghost flex-1" disabled={busy} onClick={async () => keep(await act.reject(a, note))}>Reject</button>
+            )}
+            {a.status === "APPROVED" && a.needId && !a.isMain && (
+              <button className="btn-primary flex-1" disabled={busy} onClick={async () => keep(await act.makeMain(a))}>★ Make main</button>
+            )}
+            {a.status === "APPROVED" && (
+              <button className="btn-ghost" disabled={busy} onClick={async () => keep(await act.unpublish(a))}>Unpublish</button>
+            )}
+            {edited && <button className="btn-ghost" disabled={busy} onClick={saveEdits}>Save changes</button>}
+            {!isMaking(a) && !a.shopifyMediaId && (
+              <button
+                className="btn-ghost text-red-700"
+                disabled={busy}
+                onClick={async () => {
+                  if (await act.remove(a)) ref.current?.close();
+                }}
+              >
+                Delete
+              </button>
+            )}
+            {a.filePath && <a className="btn-ghost" href={fileUrl(a)} target="_blank" rel="noreferrer">Open file</a>}
+          </div>
+        </div>
+      </div>
+    </dialog>
+  );
+}

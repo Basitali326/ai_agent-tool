@@ -14,11 +14,11 @@ export default function AssetGrid({ assets, actions }: { assets: Asset[]; action
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={`/api/assets/${a.id}/file`} alt={a.prompt} loading="lazy" className="h-full w-full object-cover" />
               ) : (
-                <video src={`/api/assets/${a.id}/file`} controls preload="metadata" className="h-full w-full object-cover" />
+                <video src={`/api/assets/${a.id}/file`} controls preload="none" className="h-full w-full object-cover" />
               )
             ) : (
               <div className="flex h-full items-center justify-center text-sm text-slate-500">
-                {a.status === "GENERATING" ? `Generating… ${a.progress ? `${a.progress}%` : ""}` : a.error ?? "No file"}
+                {a.status === "GENERATING" || a.status === "QUEUED" ? `Generating… ${a.progress ? `${a.progress}%` : ""}` : a.error ?? "No file"}
               </div>
             )}
           </div>

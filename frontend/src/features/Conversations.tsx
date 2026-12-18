@@ -6,6 +6,7 @@ import type { ChatMsg, Paged, Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, ReactionSummary, useLoad } from "@/components/ui";
 import ChatWindow from "@/components/ChatWindow";
 import Pagination from "@/components/Pagination";
+import { useConfirm } from "@/components/ConfirmDialog";
 
 type Row = { id: string; storeName: string; source: string; messageCount: number; firstMessage: string; updatedAt: string };
 type Detail = {
@@ -14,6 +15,7 @@ type Detail = {
 };
 
 export default function Conversations() {
+  const confirm = useConfirm();
   const stores = useLoad(useCallback(() => api<Store[]>("/stores"), []));
   const [storeId, setStoreId] = useState("");
   const [source, setSource] = useState("WIDGET");
@@ -64,7 +66,7 @@ export default function Conversations() {
   }
 
   async function remove() {
-    if (!detail || !confirm("Delete this conversation?")) return;
+    if (!detail || !(await confirm({ title: "Delete this conversation?", confirmLabel: "Delete", danger: true }))) return;
     await api(`/chatbot/conversations/${detail.id}`, { method: "DELETE" });
     setOpenId("");
     loadRows();

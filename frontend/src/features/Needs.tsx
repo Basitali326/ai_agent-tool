@@ -1,8 +1,11 @@
 "use client";
 import { useCallback, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Need } from "@/lib/types";
-import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
+import { Alert, PageHeader, PageSkeleton } from "@/components/ui";
+import Pagination from "@/components/Pagination";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { filterNeeds, needCategories } from "@/lib/needs";
 
 type Draft = Pick<Need, "label" | "labelAr" | "helpsWith" | "category" | "tasks" | "prompt" | "keywords" | "sortOrder" | "active"> & { code?: string };
@@ -73,9 +76,16 @@ function NeedForm({ initial, onSave, onCancel, busy }: { initial: Draft; onSave:
   );
 }
 
-/** The need -> solution list. Each product gets one image and one video per active need. */
+const PAGE_SIZE = 20;
+
+/** The need -> solution list. Each product can hold several images and videos per active need. */
 export default function Needs() {
-  const { data, error, reload } = useLoad(useCallback(() => api<Need[]>("/needs"), []));
+  const qc = useQueryClient();
+  const { data, error: loadError } = useQuery({ queryKey: ["needs"], queryFn: () => api<Need[]>("/needs") });
+  const error = loadError?.message ?? "";
+  const reload = useCallback(() => qc.invalidateQueries({ queryKey: ["needs"] }), [qc]);
+  const confirm = useConfirm();
+  const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ text: "", ok: false });
@@ -98,7 +108,7 @@ export default function Needs() {
   }
 
   async function remove(n: Need) {
-    if (!confirm(`Delete "${n.label}"?`)) return;
+    if (!(await confirm({ title: `Delete "${n.label}"?`, body: "Needs with media can't be deleted: switch them off instead.", confirmLabel: "Delete", danger: true }))) return;
     try {
       await api(`/needs/${n.id}`, { method: "DELETE" });
       await reload();
@@ -109,7 +119,7 @@ export default function Needs() {
 
   return (
     <>
-      <PageHeader title="Needs" sub="Qiyafa Functional Needs List. Every product gets one image and one video per need, and Noor shows them when a shopper asks.">
+      <PageHeader title="Needs" sub="Qiyafa Functional Needs List. Every product can hold several images and videos per need; the main approved one is what Noor shows when a shopper asks.">
         <button className="btn-primary shrink-0" onClick={() => setEditing("new")}>Add need</button>
       </PageHeader>
       <Alert msg={error || (msg.ok ? "" : msg.text)} />
@@ -121,19 +131,20 @@ export default function Needs() {
       )}
       {data && (
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <input type="search" aria-label="Search needs" className="input max-w-72" placeholder="Search name, ID, user group…" value={find} onChange={(e) => setFind(e.target.value)} />
-          <select aria-label="Body function" className="input w-auto" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <input type="search" aria-label="Search needs" className="input max-w-72" placeholder="Search name, ID, user group…" value={find} onChange={(e) => { setFind(e.target.value); setPage(1); }} />
+          <select aria-label="Body function" className="input w-auto" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}>
             <option value="">All body functions</option>
             {needCategories(data).map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
-          <p className="ml-auto text-xs text-slate-500">{filterNeeds(data, category, find).length} of {data.length} needs</p>
+
         </div>
       )}
       {!data ? (
         <PageSkeleton />
       ) : (
+        <>
         <ul className="space-y-3">
-          {filterNeeds(data, category, find).map((n) => (
+          {filterNeeds(data, category, find).slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((n) => (
             <li key={n.id} className={`card ${n.active ? "" : "opacity-60"}`}>
               {editing === n.id ? (
                 <NeedForm initial={n} busy={busy} onSave={(d) => save(n.id, d)} onCancel={() => setEditing(null)} />
@@ -157,6 +168,8 @@ export default function Needs() {
             </li>
           ))}
         </ul>
+        <Pagination page={page} pageSize={PAGE_SIZE} total={filterNeeds(data, category, find).length} onPage={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+        </>
       )}
     </>
   );

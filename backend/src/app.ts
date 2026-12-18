@@ -24,6 +24,7 @@ import { library } from "./routes/library.js";
 import { needs } from "./routes/needs.js";
 import { content } from "./routes/content.js";
 import { adminLimiter, aiLimiter } from "./lib/limits.js";
+import { generateLimiter, onlyStarts, uploadLimiter } from "./lib/quota.js";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -54,9 +55,13 @@ app.use("/api/auth", auth);
 // Everything below requires a valid super-admin session.
 app.use("/api", requireAuth, adminLimiter);
 // AI-spending endpoints get a tighter limit on top.
-app.use(["/api/generate", "/api/training/test", "/api/training/jobs", "/api/chatbot/store/:storeId/preview", "/api/knowledge/files"], (req, res, next) =>
-  req.method === "POST" && !req.path.endsWith("/refresh") ? aiLimiter(req, res, next) : next(),
+app.use(["/api/training/test", "/api/training/jobs", "/api/chatbot/store/:storeId/preview", "/api/knowledge/files"], (req, res, next) =>
+  req.method === "POST" ? aiLimiter(req, res, next) : next(),
 );
+// Per user per minute on generation and uploads (daily caps are checked in the routes, lib/quota.ts).
+// Status checks are polled, so they don't count.
+app.use("/api/generate", onlyStarts(generateLimiter, /\/(status|refresh)$/));
+app.use(["/api/uploads", "/api/library/direct", "/api/library/blob", "/api/library/register"], onlyStarts(uploadLimiter, /^$/));
 app.use("/api/dashboard", dashboard);
 app.use("/api/stores", stores);
 app.use("/api/generate", generate);

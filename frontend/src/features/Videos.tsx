@@ -8,8 +8,6 @@ import MediaLibrary from "@/components/MediaLibrary";
 import MediaUpload from "@/components/MediaUpload";
 import SourceTabs from "@/components/SourceTabs";
 
-const POLL_MS = 10_000;
-
 export default function Videos() {
   const [sel, setSel] = useState<{ storeId: string; product: Product | null }>({ storeId: "", product: null });
   const [tab, setTab] = useState<"upload" | "ai">("upload");
@@ -22,25 +20,13 @@ export default function Videos() {
   const [refresh, setRefresh] = useState(0);
   const onPick = useCallback((v: typeof sel) => setSel(v), []);
 
-  // Poll the AI provider for videos still generating.
-  const poll = useCallback((assets: Asset[], update: (a: Asset) => void) => {
-    const generating = assets.filter((a) => a.status === "GENERATING");
-    if (!generating.length) return;
-    const t = setTimeout(async () => {
-      const updated = await Promise.all(generating.map((a) => api<Asset>(`/generate/video/${a.id}/refresh`, { method: "POST" }).catch(() => a)));
-      updated.forEach(update);
-    }, POLL_MS);
-    return () => clearTimeout(t);
-  }, []);
-
   async function generate(e: React.FormEvent) {
     e.preventDefault();
     if (!sel.product) return;
     setBusy(true);
     setError("");
     try {
-      const a = await api<Asset>("/generate/video", { method: "POST", json: { storeId: sel.storeId, productId: sel.product.id, prompt, seconds, size } });
-      if (title.trim()) await api(`/assets/${a.id}`, { method: "PATCH", json: { title: title.trim() } });
+      await api<Asset>("/generate/video", { method: "POST", json: { storeId: sel.storeId, productId: sel.product.id, prompt, title: title.trim(), seconds, size } });
       setPrompt("");
       setTitle("");
       setRefresh((r) => r + 1);
@@ -94,7 +80,7 @@ export default function Videos() {
           )}
         </div>
       </div>
-      {sel.storeId && <MediaLibrary kind="VIDEO" storeId={sel.storeId} productId={sel.product?.id} refresh={refresh} poll={poll} />}
+      {sel.storeId && <MediaLibrary kind="VIDEO" storeId={sel.storeId} productId={sel.product?.id} refresh={refresh} />}
     </>
   );
 }

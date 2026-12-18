@@ -1,180 +1,182 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+// A product's own Content page: one row per functional need, each with its images and videos.
+// A need can hold several of each (one is the "main" one Noor shows). Click an item to review it
+// in the popup: watch, edit the prompt, regenerate, note, approve or reject.
+import { useCallback, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { Asset, ContentDetail, MediaFile, NeedMedia } from "@/lib/types";
-import { ACCEPT, maxMb, uploadAsset, uploadMode, type UploadMode } from "@/lib/upload";
-import { Alert, Badge, PageSkeleton } from "@/components/ui";
-import LibraryPicker from "@/components/LibraryPicker";
+import { ACCEPT, maxMb, uploadAsset, uploadMode } from "@/lib/upload";
+import { isMaking, useAssetActions, useMakingPoll, type AssetActions } from "@/lib/media";
 import { filterNeeds, needCategories } from "@/lib/needs";
+import { Alert, PageSkeleton } from "@/components/ui";
+import Pagination from "@/components/Pagination";
+import LibraryPicker from "@/components/LibraryPicker";
+import MediaCard, { CardButton } from "@/components/media/MediaCard";
+
+// The popup (with its player) loads only when an item is opened.
+const MediaPopup = dynamic(() => import("@/components/media/MediaPopup"), { ssr: false });
 
 type Kind = "IMAGE" | "VIDEO";
 type Settings = { notes: string; useProductImage: boolean; seconds: "4" | "8" | "12" };
-type Actions = {
+const NEEDS_PER_PAGE = 15;
+const LIVE = ["QUEUED", "GENERATING", "PENDING", "APPROVED"];
+
+type Make = {
   busy: string;
+  perNeed: number;
   generate: (need: NeedMedia, kind: Kind) => void;
   upload: (need: NeedMedia, kind: Kind, file: File) => void;
   pick: (need: NeedMedia, kind: Kind) => void;
-  review: (a: Asset, action: "approve" | "reject") => void;
 };
 
-const fileUrl = (a: Asset) => `/api/assets/${a.id}/file`;
-/** A rejected or failed item no longer blocks making a new one. */
-const canMake = (a: Asset | null) => !a || a.status === "REJECTED" || a.status === "FAILED";
-
-function Preview({ a }: { a: Asset }) {
-  if (!a.filePath) return <div className="grid h-full place-items-center p-2 text-center text-xs text-slate-500">{a.status === "GENERATING" ? "Making…" : a.error ?? "No file"}</div>;
-  return a.kind === "VIDEO" ? (
-    <video src={fileUrl(a)} controls preload="metadata" className="h-full w-full object-cover" />
-  ) : (
-    <a href={fileUrl(a)} target="_blank" rel="noreferrer"><img src={fileUrl(a)} alt={a.title || a.prompt} loading="lazy" className="h-full w-full object-cover" /></a>
-  );
-}
-
-/** One need's image or video: the saved item, or the ways to make one. */
-function MediaCell({ need, kind, act }: { need: NeedMedia; kind: Kind; act: Actions }) {
-  const a = kind === "IMAGE" ? need.image : need.video;
+/** One need's images or videos: the items, then a tile to add another. */
+function MediaStrip({ need, kind, make, act, progress, open }: {
+  need: NeedMedia; kind: Kind; make: Make; act: AssetActions; progress: Map<string, Asset>; open: (a: Asset) => void;
+}) {
+  const items = kind === "IMAGE" ? need.images : need.videos;
   const fileRef = useRef<HTMLInputElement>(null);
-  const key = `${need.id}-${kind}`;
   const noun = kind === "VIDEO" ? "video" : "image";
+  const tag = `${need.id}-${kind}`;
+  const live = items.filter((a) => LIVE.includes(a.status)).length;
+  const making = items.some(isMaking);
+  const full = live >= make.perNeed;
+  const busy = !!make.busy || !!act.busy;
+
   return (
-    <div className="flex gap-3">
-      <div className="h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-        {a ? <Preview a={a} /> : <div className="grid h-full place-items-center text-xs text-slate-400">No {noun}</div>}
-      </div>
-      <div className="min-w-0 flex-1 space-y-1.5">
-        {a && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge s={a.status} />
-            {a.keyword && <code className="truncate text-[11px] text-slate-500" title="Unique keyword: Noor reuses this item">{a.keyword}</code>}
+    <div className="min-w-0">
+      <p className="mb-1.5 text-xs font-medium text-slate-500">
+        {kind === "VIDEO" ? "Videos" : "Images"} <span className="font-normal">· {live}/{make.perNeed}</span>
+      </p>
+      <div className="flex gap-3 overflow-x-auto pb-1">
+        {items.map((a) => (
+          <MediaCard key={a.id} a={a} progress={progress.get(a.id)?.progress} onOpen={open} className="w-28">
+            <CardButton onClick={() => open(a)}>Edit</CardButton>
+            {a.source === "AI" && !isMaking(a) && (
+              <CardButton disabled={busy || making || full} title={full ? `Limit of ${make.perNeed} reached` : "Make a new take"} onClick={() => act.regenerate(a)}>↻</CardButton>
+            )}
+            {!isMaking(a) && !a.shopifyMediaId && <CardButton danger disabled={busy} aria-label="Delete" onClick={() => act.remove(a)}>Delete</CardButton>}
+          </MediaCard>
+        ))}
+        {!full && (
+          <div className="grid w-28 shrink-0 content-center gap-1.5 rounded-lg border border-dashed border-slate-300 p-2">
+            {making ? (
+              <p className="text-center text-[11px] text-slate-500">One {noun} is being made. Add more when it is done.</p>
+            ) : (
+              <>
+                <button className="btn-primary px-2 py-1 text-xs" disabled={busy} onClick={() => make.generate(need, kind)}>
+                  {make.busy === `gen-${tag}` ? "Queuing…" : `Generate`}
+                </button>
+                <button className="btn-ghost px-2 py-1 text-xs" disabled={busy} onClick={() => fileRef.current?.click()}>
+                  {make.busy.startsWith(`up-${tag}`) ? make.busy.split("|")[1] || "Uploading…" : "Upload"}
+                </button>
+                <button className="btn-ghost px-2 py-1 text-xs" disabled={busy} onClick={() => make.pick(need, kind)}>Library</button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  hidden
+                  accept={ACCEPT[kind]}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) make.upload(need, kind, f);
+                  }}
+                />
+              </>
+            )}
           </div>
-        )}
-        {a && (a.status === "PENDING" || a.status === "REJECTED") && (
-          <div className="flex flex-wrap gap-1.5">
-            <button className="btn-ghost px-2.5 py-1 text-xs" disabled={!!act.busy} onClick={() => act.review(a, "approve")}>Approve</button>
-            {a.status === "PENDING" && <button className="btn-ghost px-2.5 py-1 text-xs" disabled={!!act.busy} onClick={() => act.review(a, "reject")}>Reject</button>}
-          </div>
-        )}
-        {canMake(a) ? (
-          <div className="flex flex-wrap gap-1.5">
-            <button className="btn-primary px-2.5 py-1 text-xs" disabled={!!act.busy} onClick={() => act.generate(need, kind)}>
-              {act.busy === `gen-${key}` ? (kind === "IMAGE" ? "Making… (~30s)" : "Starting…") : `Generate ${noun}`}
-            </button>
-            <button className="btn-ghost px-2.5 py-1 text-xs" disabled={!!act.busy} onClick={() => fileRef.current?.click()}>
-              {act.busy.startsWith(`up-${key}`) ? act.busy.split("|")[1] || "Uploading…" : "Upload"}
-            </button>
-            <button className="btn-ghost px-2.5 py-1 text-xs" disabled={!!act.busy} onClick={() => act.pick(need, kind)}>From Library</button>
-            <input
-              ref={fileRef}
-              type="file"
-              hidden
-              accept={ACCEPT[kind]}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) act.upload(need, kind, f);
-              }}
-            />
-          </div>
-        ) : (
-          a?.status !== "GENERATING" && <p className="text-xs text-slate-500">Saved. Noor reuses it, it is not made again.</p>
         )}
       </div>
     </div>
   );
 }
 
-/** A product's own page: one row per need with its image and video, made once and reused by Noor. */
 export default function ContentProduct() {
   const { handle } = useParams<{ handle: string }>();
   const storeId = useSearchParams().get("store") ?? "";
-  const [data, setData] = useState<ContentDetail | null>(null);
-  const [error, setError] = useState("");
-  const [msg, setMsg] = useState("");
+  const qc = useQueryClient();
+  const key = useMemo(() => ["content", handle, storeId], [handle, storeId]);
+  const { data, error: loadError } = useQuery({
+    queryKey: key,
+    queryFn: () => api<ContentDetail>(`/content/products/${encodeURIComponent(handle)}${storeId ? `?storeId=${encodeURIComponent(storeId)}` : ""}`),
+  });
+  const { data: mode } = useQuery({ queryKey: ["upload-mode"], queryFn: uploadMode, staleTime: Infinity });
+  const reload = useCallback(() => qc.invalidateQueries({ queryKey: key }), [qc, key]);
+
+  const act = useAssetActions(reload);
   const [busy, setBusy] = useState("");
-  const [mode, setMode] = useState<UploadMode | null>(null);
+  const [msg, setMsg] = useState({ text: "", ok: false });
+  const [openId, setOpenId] = useState<string | null>(null);
   const [picking, setPicking] = useState<{ need: NeedMedia; kind: Kind } | null>(null);
   const [settings, setSettings] = useState<Settings>({ notes: "", useProductImage: true, seconds: "8" });
   const [find, setFind] = useState("");
   const [category, setCategory] = useState("");
   const [withMedia, setWithMedia] = useState(false);
+  const [page, setPage] = useState(1);
 
-  const load = useCallback(async () => {
-    try {
-      const q = storeId ? `?storeId=${encodeURIComponent(storeId)}` : "";
-      setData(await api<ContentDetail>(`/content/products/${encodeURIComponent(handle)}${q}`));
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [handle, storeId]);
-
-  useEffect(() => {
-    load();
-    uploadMode().then(setMode).catch(() => undefined);
-  }, [load]);
-
-  // Videos take minutes: poll the ones being made until they finish.
-  const making = data?.needs.flatMap((n) => [n.video, n.image]).filter((a): a is Asset => a?.status === "GENERATING" && a.kind === "VIDEO") ?? [];
-  const makingIds = making.map((a) => a.id).join(",");
-  useEffect(() => {
-    if (!makingIds) return;
-    const t = setInterval(async () => {
-      const done = await Promise.all(
-        makingIds.split(",").map((id) => api<Asset>(`/generate/video/${id}/refresh`, { method: "POST" }).then((a) => a.status !== "GENERATING").catch(() => false)),
-      );
-      if (done.some(Boolean)) load();
-    }, 10_000);
-    return () => clearInterval(t);
-  }, [makingIds, load]);
+  const allItems = useMemo(() => [...(data?.needs.flatMap((n) => [...n.images, ...n.videos]) ?? []), ...(data?.other ?? [])], [data]);
+  const progress = useMakingPoll(allItems, reload);
 
   async function run(tag: string, fn: () => Promise<unknown>, ok: string) {
     setBusy(tag);
-    setError("");
-    setMsg("");
+    setMsg({ text: "", ok: false });
+    act.clearMessage();
     try {
       await fn();
-      setMsg(ok);
-      await load();
+      setMsg({ text: ok, ok: true });
+      await reload();
     } catch (e) {
-      setError((e as Error).message);
+      setMsg({ text: (e as Error).message, ok: false });
     } finally {
       setBusy("");
     }
   }
 
-  if (!data) return error ? <Alert msg={error} /> : <PageSkeleton />;
+  if (!data) return loadError ? <Alert msg={loadError.message} /> : <PageSkeleton />;
   const { product } = data;
-  const categories = needCategories(data.needs);
-  const needs = filterNeeds(data.needs, category, find).filter((n) => !withMedia || n.image || n.video);
   const base = { storeId: product.storeId, productId: product.id };
+  const categories = needCategories(data.needs);
+  const filtered = filterNeeds(data.needs, category, find).filter((n) => !withMedia || n.images.length || n.videos.length);
+  const pages = Math.max(1, Math.ceil(filtered.length / NEEDS_PER_PAGE));
+  const current = Math.min(page, pages);
+  const shown = filtered.slice((current - 1) * NEEDS_PER_PAGE, current * NEEDS_PER_PAGE);
+  const opened = openId ? allItems.find((a) => a.id === openId) : null;
+  const filterTo = (f: () => void) => {
+    f();
+    setPage(1);
+  };
 
-  const act: Actions = {
+  const make: Make = {
     busy,
+    perNeed: data.perNeed,
     generate: (need, kind) =>
       run(
         `gen-${need.id}-${kind}`,
         () =>
-          kind === "IMAGE"
-            ? api("/generate/image", { method: "POST", json: { ...base, needId: need.id, prompt: settings.notes, useProductImage: settings.useProductImage } })
-            : api("/generate/video", { method: "POST", json: { ...base, needId: need.id, prompt: settings.notes, seconds: settings.seconds } }),
-        kind === "IMAGE" ? `Image for "${need.label}" made. It waits for approval.` : `Video for "${need.label}" started. It takes a few minutes.`,
+          api(kind === "IMAGE" ? "/generate/image" : "/generate/video", {
+            method: "POST",
+            json: { ...base, needId: need.id, prompt: settings.notes, useProductImage: settings.useProductImage, ...(kind === "VIDEO" ? { seconds: settings.seconds } : {}) },
+          }),
+        `${kind === "IMAGE" ? "Image" : "Video"} for "${need.label}" queued. It shows here when it is ready${kind === "VIDEO" ? " (a few minutes)" : ""}.`,
       ),
     upload: (need, kind, file) => {
-      if (!mode) return setError("Upload settings are still loading. Try again.");
+      if (!mode) return setMsg({ text: "Upload settings are still loading. Try again.", ok: false });
       const tag = `up-${need.id}-${kind}`;
       run(tag, () => uploadAsset(file, { ...base, kind, title: need.label, needId: need.id }, mode, (p) => setBusy(`${tag}|${p}%`)), `Uploaded for "${need.label}". It waits for approval.`);
     },
     pick: (need, kind) => setPicking({ need, kind }),
-    review: (a, action) =>
-      run(`rev-${a.id}`, () => api(`/assets/${a.id}/${action}`, { method: "POST" }), action === "approve" ? "Approved and published to Shopify." : "Rejected. You can make a new one."),
   };
 
   function applyPicked(f: MediaFile) {
     if (!picking) return;
     const { need, kind } = picking;
-    run(`pick-${need.id}-${kind}`, () => api("/content/from-library", { method: "POST", json: { ...base, mediaFileId: f.id, needId: need.id } }), `"${f.name}" is now the ${kind === "VIDEO" ? "video" : "image"} for "${need.label}".`);
+    run(`pick-${need.id}-${kind}`, () => api("/content/from-library", { method: "POST", json: { ...base, mediaFileId: f.id, needId: need.id } }), `"${f.name}" added to "${need.label}". It waits for approval.`);
   }
+
+  const notice = act.message.text ? act.message : msg;
 
   return (
     <>
@@ -193,14 +195,14 @@ export default function ContentProduct() {
         </div>
       </div>
 
-      <Alert msg={error} />
-      <Alert msg={msg} tone="ok" />
+      <Alert msg={notice.ok ? "" : notice.text} />
+      <Alert msg={notice.ok ? notice.text : ""} tone="ok" />
 
       <section className="card mb-6 space-y-4">
         <div>
           <h2 className="text-lg font-semibold">Images and videos per need</h2>
           <p className="text-sm text-slate-500">
-            Each need gets one image and one video for this product, with a unique keyword. Once made it is reused: Noor shows it when a shopper asks, and it is not generated again. Reject or delete it to make a new one.
+            Each need can hold up to {data.perNeed} images and {data.perNeed} videos for this product, each with its own keyword. The ★ main approved one is what Noor shows when a shopper asks about that need, and it is never generated again by Noor. Click an item to watch, edit, regenerate or review it.
           </p>
         </div>
         <div className="grid gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-[1fr_auto_auto]">
@@ -224,60 +226,57 @@ export default function ContentProduct() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <input type="search" aria-label="Search needs" className="input max-w-72" placeholder="Search needs: seated, grip, wudu…" value={find} onChange={(e) => setFind(e.target.value)} />
-          <select aria-label="Body function" className="input w-auto" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <input type="search" aria-label="Search needs" className="input max-w-72" placeholder="Search needs: seated, grip, wudu…" value={find} onChange={(e) => filterTo(() => setFind(e.target.value))} />
+          <select aria-label="Body function" className="input w-auto" value={category} onChange={(e) => filterTo(() => setCategory(e.target.value))}>
             <option value="">All body functions</option>
             {categories.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={withMedia} onChange={(e) => setWithMedia(e.target.checked)} />
+            <input type="checkbox" checked={withMedia} onChange={(e) => filterTo(() => setWithMedia(e.target.checked))} />
             Only needs with media
           </label>
-          <p className="ml-auto text-xs text-slate-500">Showing {needs.length} of {data.needs.length} needs</p>
         </div>
 
         {data.needs.length === 0 ? (
           <p className="text-sm text-slate-500">No needs yet. Add them on the <Link className="underline" href="/needs">Needs</Link> page.</p>
         ) : (
-          <ul className="divide-y divide-slate-100">
-            {needs.length === 0 && <li className="py-6 text-center text-sm text-slate-500">No needs match these filters.</li>}
-            {needs.map((n) => (
-              <li key={n.id} className="grid gap-4 py-4 lg:grid-cols-[220px_1fr_1fr]">
-                <div>
-                  <p className="font-medium text-slate-800">{n.label}</p>
-                  <p className="text-xs text-slate-500"><code>{n.code}</code>{n.category ? ` · ${n.category}` : ""}</p>
-                  {n.helpsWith && <p className="text-xs text-slate-500">For: {n.helpsWith}</p>}
-                  {n.prompt && (
-                    <details className="mt-1 text-xs text-slate-600">
-                      <summary className="cursor-pointer text-slate-500">What it must achieve</summary>
-                      <p className="mt-1">{n.prompt}</p>
-                    </details>
-                  )}
-                  {n.history > 0 && <p className="mt-1 text-xs text-slate-400">{n.history} older version(s) in Approvals</p>}
-                </div>
-                <MediaCell need={n} kind="IMAGE" act={act} />
-                <MediaCell need={n} kind="VIDEO" act={act} />
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="divide-y divide-slate-100">
+              {shown.length === 0 && <li className="py-6 text-center text-sm text-slate-500">No needs match these filters.</li>}
+              {shown.map((n) => (
+                <li key={n.id} className="grid gap-4 py-4 lg:grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)]">
+                  <div>
+                    <p className="font-medium text-slate-800">{n.label}</p>
+                    <p className="text-xs text-slate-500"><code>{n.code}</code>{n.category ? ` · ${n.category}` : ""}</p>
+                    {n.helpsWith && <p className="text-xs text-slate-500">For: {n.helpsWith}</p>}
+                    {n.prompt && (
+                      <details className="mt-1 text-xs text-slate-600">
+                        <summary className="cursor-pointer text-slate-500">What it must achieve</summary>
+                        <p className="mt-1">{n.prompt}</p>
+                      </details>
+                    )}
+                  </div>
+                  <MediaStrip need={n} kind="IMAGE" make={make} act={act} progress={progress} open={(a) => setOpenId(a.id)} />
+                  <MediaStrip need={n} kind="VIDEO" make={make} act={act} progress={progress} open={(a) => setOpenId(a.id)} />
+                </li>
+              ))}
+            </ul>
+            <Pagination page={current} pageSize={NEEDS_PER_PAGE} total={filtered.length} onPage={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
+          </>
         )}
       </section>
 
       {data.other.length > 0 && (
         <section className="card">
           <h2 className="mb-1 text-lg font-semibold">Other media for this product</h2>
-          <p className="mb-4 text-sm text-slate-500">Made in the studios without a need, or older versions. Manage them in <Link className="underline" href="/approvals">Approvals</Link>.</p>
-          <ul className="grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-8">
-            {data.other.map((a) => (
-              <li key={a.id} className="overflow-hidden rounded-lg border border-slate-200">
-                <div className="aspect-square bg-slate-50"><Preview a={a} /></div>
-                <div className="p-1.5"><Badge s={a.status} /></div>
-              </li>
-            ))}
-          </ul>
+          <p className="mb-4 text-sm text-slate-500">Made in the studios without a need. These go to the Shopify product gallery when approved.</p>
+          <div className="flex flex-wrap gap-3">
+            {data.other.map((a) => <MediaCard key={a.id} a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => setOpenId(x.id)} className="w-28" />)}
+          </div>
         </section>
       )}
 
+      {opened && <MediaPopup asset={{ ...opened, product: { title: product.title, handle: product.handle } }} act={act} onClose={() => setOpenId(null)} />}
       {picking && <LibraryPicker kind={picking.kind} productId={product.id} onPick={applyPicked} onClose={() => setPicking(null)} />}
     </>
   );

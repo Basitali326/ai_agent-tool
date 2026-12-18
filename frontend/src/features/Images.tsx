@@ -26,8 +26,7 @@ export default function Images() {
     setBusy(true);
     setError("");
     try {
-      const a = await api<Asset>("/generate/image", { method: "POST", json: { storeId: sel.storeId, productId: sel.product.id, prompt, size, useProductImage } });
-      if (title.trim()) await api(`/assets/${a.id}`, { method: "PATCH", json: { title: title.trim() } });
+      await api<Asset>("/generate/image", { method: "POST", json: { storeId: sel.storeId, productId: sel.product.id, prompt, title: title.trim(), size, useProductImage } });
       setPrompt("");
       setTitle("");
       setRefresh((r) => r + 1);
@@ -67,7 +66,7 @@ export default function Images() {
                     <option value="1536x1024">Landscape 1536×1024</option>
                   </select>
                 </div>
-                <button className="btn-primary ml-auto" disabled={busy || !sel.product}>{busy ? "Generating… (~30s)" : "Generate image"}</button>
+                <button className="btn-primary ml-auto" disabled={busy || !sel.product}>{busy ? "Queuing…" : "Generate image"}</button>
               </div>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={useProductImage} disabled={!sel.product?.imageUrl} onChange={(e) => setUseProductImage(e.target.checked)} />

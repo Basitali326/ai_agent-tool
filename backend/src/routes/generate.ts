@@ -1,14 +1,15 @@
-// Image + video generation (Gemini or OpenAI, see lib/mediaAi.ts). New assets land in the approval queue and the Library.
-// With a needId the prompt comes from the need (hidden zipper, velcro...) and the item gets a unique keyword:
-// one live image and one live video per product + need, checked before any AI credits are spent.
-import { Router } from "express";
+// Image + video generation (Gemini or OpenAI, see lib/mediaAi.ts). A request only checks the
+// rules and queues the item (lib/jobs.ts): it answers at once with status QUEUED, and the portal
+// polls /status until the item is PENDING (waiting for approval) or FAILED.
+// With a needId the prompt is built from the need and the item gets its own unique keyword.
+import { Router, type Request } from "express";
 import { z } from "zod";
 import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
-import { generateImage, imageModelName, startVideo, videoModelName, videoStatus } from "../lib/mediaAi.js";
-import { saveFile } from "../lib/files.js";
-import { addAssetToLibrary } from "../lib/library.js";
+import { imageModelName, videoModelName } from "../lib/mediaAi.js";
 import { claimKeyword, keywordTaken, needPrompt } from "../lib/needs.js";
+import { advance, enqueue, type JobInput } from "../lib/jobs.js";
+import { giveBackQuota, quotaToday, takeQuota } from "../lib/quota.js";
 
 export const generate = Router();
 
@@ -23,85 +24,107 @@ const promptFields = z
   .object({ prompt: z.string().trim().max(4000).default(""), needId: z.string().max(100).optional(), title: z.string().trim().max(80).default("") })
   .refine((b) => b.needId || b.prompt.length >= 3, { message: "Write a prompt or pick a need", path: ["prompt"] });
 
-generate.post("/image", ah(async (req, res) => {
-  const b = z
-    .object({
-      storeId: z.string(),
-      productId: z.string(),
-      useProductImage: z.boolean().default(true),
-      size: z.enum(["1024x1024", "1024x1536", "1536x1024"]).default("1024x1024"),
-    })
-    .and(promptFields)
-    .parse(req.body);
-  const product = await productFor(b.storeId, b.productId);
-  const { keyword, need } = await claimKeyword(product.id, b.needId, "IMAGE");
-  const prompt = need ? needPrompt(need, product.title, b.prompt, "IMAGE") : b.prompt;
-  // Reserve the item (and its keyword) before paying for the image; a failed call removes it again.
-  const asset = await db.asset
-    .create({
-      data: {
-        kind: "IMAGE", storeId: b.storeId, productId: b.productId, prompt, model: imageModelName(), status: "GENERATING",
-        title: b.title || need?.label || "", needId: need?.id ?? null, keyword,
-      },
-    })
-    .catch(keywordTaken);
+const imageBody = z
+  .object({
+    storeId: z.string(),
+    productId: z.string(),
+    useProductImage: z.boolean().default(true),
+    size: z.enum(["1024x1024", "1024x1536", "1536x1024"]).default("1024x1024"),
+  })
+  .and(promptFields);
+
+const videoBody = z
+  .object({
+    storeId: z.string(),
+    productId: z.string(),
+    seconds: z.enum(["4", "8", "12"]).default("8"),
+    useProductImage: z.boolean().default(true),
+    size: z.enum(["720x1280", "1280x720"]).default("720x1280"),
+  })
+  .and(promptFields);
+
+type Start = {
+  kind: "IMAGE" | "VIDEO";
+  storeId: string;
+  productId: string;
+  needId?: string | null;
+  /** Extra notes added to a need's prompt, or the whole prompt without a need. */
+  notes: string;
+  /** Used as is (a prompt edited in the review popup), instead of building one from the need. */
+  fullPrompt?: string;
+  title: string;
+  input: JobInput;
+};
+
+/** The shared path for new, need and regenerated items: rules, daily cap, then the queue. */
+async function start(req: Request, s: Start) {
+  const product = await productFor(s.storeId, s.productId);
+  const { keyword, need } = await claimKeyword(product.id, s.needId, s.kind);
+  const prompt = s.fullPrompt || (need ? needPrompt(need, product.title, s.notes, s.kind) : s.notes);
+  await takeQuota(req.user?.id, s.kind);
   try {
-    const png = await generateImage(prompt, b.size, b.useProductImage ? product.imageUrl : null);
-    const filePath = await saveFile("images", `${asset.id}.png`, png, "image/png");
-    const saved = await db.asset.update({ where: { id: asset.id }, data: { status: "PENDING", filePath } });
-    await addAssetToLibrary(saved, { mimeType: "image/png", size: png.length, data: png });
-    res.status(201).json(saved);
+    return await enqueue({
+      kind: s.kind, storeId: s.storeId, productId: product.id, prompt,
+      model: s.kind === "IMAGE" ? imageModelName() : videoModelName(),
+      title: s.title || need?.label || "", needId: need?.id ?? null, keyword,
+      createdById: req.user?.id ?? null, input: s.input,
+    });
   } catch (e) {
-    await db.asset.delete({ where: { id: asset.id } }).catch(() => undefined);
-    throw e;
+    await giveBackQuota(req.user?.id, s.kind);
+    return keywordTaken(e);
   }
+}
+
+generate.post("/image", ah(async (req, res) => {
+  const b = imageBody.parse(req.body);
+  const asset = await start(req, {
+    kind: "IMAGE", storeId: b.storeId, productId: b.productId, needId: b.needId, notes: b.prompt, title: b.title,
+    input: { useProductImage: b.useProductImage, size: b.size },
+  });
+  res.status(202).json(asset);
 }));
 
 generate.post("/video", ah(async (req, res) => {
-  const b = z
-    .object({
-      storeId: z.string(),
-      productId: z.string(),
-      seconds: z.enum(["4", "8", "12"]).default("8"),
-      useProductImage: z.boolean().default(true),
-      size: z.enum(["720x1280", "1280x720"]).default("720x1280"),
-    })
-    .and(promptFields)
-    .parse(req.body);
-  const product = await productFor(b.storeId, b.productId);
-  const { keyword, need } = await claimKeyword(product.id, b.needId, "VIDEO");
-  const prompt = need ? needPrompt(need, product.title, b.prompt, "VIDEO") : b.prompt;
-  // Reserve the keyword before paying for the video, then attach the job.
-  const asset = await db.asset
-    .create({
-      data: {
-        kind: "VIDEO", storeId: b.storeId, productId: b.productId, prompt, model: videoModelName(), status: "GENERATING",
-        title: b.title || need?.label || "", needId: need?.id ?? null, keyword,
-      },
-    })
-    .catch(keywordTaken);
-  try {
-    const jobId = await startVideo({ prompt, seconds: Number(b.seconds), shape: b.size, productImageUrl: b.useProductImage ? product.imageUrl : null });
-    res.status(201).json(await db.asset.update({ where: { id: asset.id }, data: { openaiJobId: jobId } }));
-  } catch (e) {
-    await db.asset.delete({ where: { id: asset.id } });
-    throw e;
-  }
+  const b = videoBody.parse(req.body);
+  const asset = await start(req, {
+    kind: "VIDEO", storeId: b.storeId, productId: b.productId, needId: b.needId, notes: b.prompt, title: b.title,
+    input: { useProductImage: b.useProductImage, seconds: Number(b.seconds), shape: b.size },
+  });
+  res.status(202).json(asset);
 }));
 
-/** Polls the video job (Gemini or Sora); when finished, downloads the MP4 and moves the asset to PENDING. */
+/**
+ * Makes a new take of an item, with its prompt as is or as edited in the review popup.
+ * The old item stays (compare, then delete the one you don't want); the new one is a new item
+ * with its own keyword, so the same per-need rules and daily cap apply.
+ */
+generate.post("/:id/regenerate", ah(async (req, res) => {
+  const { prompt } = z.object({ prompt: z.string().trim().min(3).max(4000).optional() }).parse(req.body ?? {});
+  const a = await db.asset.findUnique({ where: { id: String(req.params.id) } });
+  if (!a) throw new HttpError(404, "Item not found");
+  if (a.source !== "AI") throw new HttpError(400, "Only AI items can be regenerated. Upload a new file instead.");
+  const prev = (a.jobInput ?? {}) as Partial<JobInput>;
+  const asset = await start(req, {
+    kind: a.kind as "IMAGE" | "VIDEO", storeId: a.storeId, productId: a.productId, needId: a.needId,
+    notes: "", fullPrompt: prompt ?? a.prompt, title: a.title,
+    input: { useProductImage: prev.useProductImage ?? true, size: prev.size, seconds: prev.seconds, shape: prev.shape },
+  });
+  res.status(202).json(asset);
+}));
+
+/** Polled by the portal: the current state of up to 50 items, moving each one forward. */
+generate.post("/status", ah(async (req, res) => {
+  const { ids } = z.object({ ids: z.array(z.string().max(40)).max(50) }).parse(req.body);
+  const items = await Promise.all(ids.map((id) => advance(id).catch(() => null)));
+  res.json(items.filter(Boolean));
+}));
+
+/** One item's state (older pages call this for videos). */
 generate.post("/video/:id/refresh", ah(async (req, res) => {
-  const asset = await db.asset.findUnique({ where: { id: String(req.params.id) } });
-  if (!asset || asset.kind !== "VIDEO" || !asset.openaiJobId) throw new HttpError(404, "Video not found");
-  if (asset.status !== "GENERATING") return res.json(asset);
-
-  const st = await videoStatus(asset.openaiJobId);
-  if (st.state === "failed") return res.json(await db.asset.update({ where: { id: asset.id }, data: { status: "FAILED", error: st.error } }));
-  if (st.state === "running") return res.json({ ...asset, progress: st.progress ?? 0 });
-
-  const mp4 = st.mp4;
-  const filePath = await saveFile("videos", `${asset.id}.mp4`, mp4, "video/mp4");
-  const saved = await db.asset.update({ where: { id: asset.id }, data: { status: "PENDING", filePath } });
-  await addAssetToLibrary(saved, { mimeType: "video/mp4", size: mp4.length });
-  res.json(saved);
+  const a = await advance(String(req.params.id));
+  if (!a) throw new HttpError(404, "Item not found");
+  res.json(a);
 }));
+
+/** Today's generations and uploads against the daily caps. */
+generate.get("/quota", ah(async (req, res) => res.json(await quotaToday(req.user!.id))));

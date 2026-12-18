@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import type { ContentProduct, MediaCounts, Paged, Store } from "@/lib/types";
@@ -13,7 +14,7 @@ function MediaLine({ m }: { m: MediaCounts }) {
   const parts = [
     m.APPROVED && `${m.APPROVED} approved`,
     m.PENDING && `${m.PENDING} waiting`,
-    m.GENERATING && `${m.GENERATING} making`,
+    (m.GENERATING || m.QUEUED) && `${(m.GENERATING ?? 0) + (m.QUEUED ?? 0)} making`,
   ].filter(Boolean);
   return <p className="text-xs text-slate-500">{parts.length ? parts.join(" · ") : "No media yet"}</p>;
 }
@@ -25,26 +26,22 @@ export default function Content() {
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<Paged<ContentProduct> | null>(null);
-  const [error, setError] = useState("");
 
   useEffect(() => {
     if (!storeId && stores.data?.[0]) setStoreId(stores.data[0].id);
   }, [stores.data, storeId]);
   useEffect(() => setPage(1), [storeId, q]);
 
-  useEffect(() => {
-    if (!storeId) return;
-    const p = new URLSearchParams({ storeId, page: String(page), pageSize: String(PAGE_SIZE) });
-    if (q) p.set("q", q);
-    let live = true;
-    api<Paged<ContentProduct>>(`/content/products?${p}`)
-      .then((d) => live && setData(d))
-      .catch((e: Error) => live && setError(e.message));
-    return () => {
-      live = false;
-    };
-  }, [storeId, page, q]);
+  const p = new URLSearchParams({ storeId, page: String(page), pageSize: String(PAGE_SIZE) });
+  if (q) p.set("q", q);
+  const list = useQuery({
+    queryKey: ["content-products", p.toString()],
+    queryFn: () => api<Paged<ContentProduct>>(`/content/products?${p}`),
+    enabled: !!storeId,
+    placeholderData: keepPreviousData,
+  });
+  const data = list.data;
+  const error = list.error?.message ?? "";
 
   const store = stores.data?.find((s) => s.id === storeId);
 

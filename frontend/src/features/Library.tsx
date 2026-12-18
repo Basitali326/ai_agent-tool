@@ -5,6 +5,8 @@ import { api } from "@/lib/api";
 import type { LibrarySummary, MediaFile, MediaKind, Paged } from "@/lib/types";
 import { Alert, PageHeader, useDebounced } from "@/components/ui";
 import Pagination from "@/components/Pagination";
+import LazyVideoFrame from "@/components/media/LazyVideoFrame";
+import { useConfirm } from "@/components/ConfirmDialog";
 
 type Mode = { driver: "local" | "blob"; blob: boolean; maxMb: number; types: string[]; virusScan: boolean; optimize: boolean };
 type View = "grid" | "list";
@@ -41,7 +43,7 @@ function Thumb({ f, big = false }: { f: MediaFile; big?: boolean }) {
     return big ? (
       <video src={fileUrl(f)} controls className="h-full w-full object-contain" />
     ) : (
-      <video src={`${fileUrl(f)}#t=0.1`} muted preload="metadata" className="h-full w-full object-cover" />
+      <LazyVideoFrame src={fileUrl(f)} />
     );
   if (big && f.kind === "AUDIO") return <div className="grid h-full w-full place-items-center p-6"><audio src={fileUrl(f)} controls className="w-full" /></div>;
   if (big && f.mimeType === "application/pdf") return <iframe src={fileUrl(f)} title={f.name} className="h-full w-full bg-white" />;
@@ -401,6 +403,7 @@ function FileDetails({
   onChange: (f: MediaFile) => void;
   onDeleted: () => void;
 }) {
+  const confirm = useConfirm();
   const [name, setName] = useState(file.name);
   const [alt, setAlt] = useState(file.alt);
   const [folder, setFolder] = useState(file.folder);
@@ -438,7 +441,7 @@ function FileDetails({
   }
 
   async function remove() {
-    if (!confirm(`Delete "${file.name}" from the library? The file is removed too.`)) return;
+    if (!(await confirm({ title: `Delete "${file.name}"?`, body: "It is removed from the Library and storage. This can't be undone.", confirmLabel: "Delete", danger: true }))) return;
     setBusy("delete");
     try {
       await api(`/library/${file.id}`, { method: "DELETE" });

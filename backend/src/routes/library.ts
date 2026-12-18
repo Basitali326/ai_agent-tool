@@ -10,6 +10,7 @@ import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
 import { driverName, readStored, removeStored, sendStored } from "../lib/storage.js";
+import { takeQuota } from "../lib/quota.js";
 import { ALLOWED_TYPES, KINDS, MAX_FILE, addToLibrary, cleanFolder, cleanTags, isAllowedType, libraryInclude as include } from "../lib/library.js";
 import { importShopifyMedia } from "../lib/shopifyMedia.js";
 
@@ -135,10 +136,11 @@ library.get("/:id", ah(async (req, res) => {
 /** Serves the file. ?thumb=1 gives the small preview when there is one; ?download=1 saves it under its name. */
 library.get("/:id/file", ah(async (req, res) => {
   const f = await get(String(req.params.id));
-  if (req.query.thumb === "1" && f.thumbLocation) return sendStored(res, f.thumbLocation, "private, max-age=86400", { contentType: "image/webp" });
+  // A stored file never changes (edits only touch its details), so the browser may keep it.
+  if (req.query.thumb === "1" && f.thumbLocation) return sendStored(res, f.thumbLocation, "private, max-age=31536000, immutable", { contentType: "image/webp" });
   const ext = f.location.match(/\.[a-z0-9]{1,5}$/i)?.[0] ?? "";
   const name = f.name.toLowerCase().endsWith(ext.toLowerCase()) ? f.name : f.name + ext;
-  sendStored(res, f.location, "private, max-age=3600", { downloadName: req.query.download === "1" ? name : undefined, contentType: f.mimeType || undefined });
+  sendStored(res, f.location, "private, max-age=31536000, immutable", { downloadName: req.query.download === "1" ? name : undefined, contentType: f.mimeType || undefined });
 }));
 
 /** Local driver: raw file body, details in headers and the query string. */
@@ -152,6 +154,7 @@ library.post(
     const data = req.body as Buffer;
     if (!Buffer.isBuffer(data) || !data.length) throw new HttpError(400, "Empty file");
     const name = decodeURIComponent(String(req.get("x-file-name") ?? "file")).slice(0, 200);
+    await takeQuota(req.user?.id, "UPLOAD");
     const f = await addToLibrary({ data, name, mimeType: type, folder: m.folder, tags: m.tags, ...(await links(m)) });
     res.status(201).json(f);
   }),
@@ -182,6 +185,7 @@ library.post("/register", ah(async (req, res) => {
   try {
     if (!isAllowedType(type)) throw new HttpError(415, "This file type is not allowed");
     const data = await readStored(b.url);
+    await takeQuota(req.user?.id, "UPLOAD");
     const f = await addToLibrary({ data, name: b.name, mimeType: type, folder: b.folder, tags: b.tags, ...(await links(b)) });
     res.status(201).json(f);
   } finally {
