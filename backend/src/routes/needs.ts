@@ -22,6 +22,8 @@ const body = z.object({
   category: z.string().trim().max(120).default(""),
   tasks: z.string().trim().max(200).default(""),
   prompt: z.string().trim().max(1500).default(""),
+  imagePrompt: z.string().trim().max(3000).default(""),
+  videoPrompt: z.string().trim().max(3000).default(""),
   keywords: z.string().trim().max(500).default(""),
   sortOrder: z.number().int().min(0).max(10000).default(0),
   active: z.boolean().default(true),

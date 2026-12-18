@@ -9,8 +9,8 @@ import Pagination from "@/components/Pagination";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { filterNeeds, needCategories } from "@/lib/needs";
 
-type Draft = Pick<Need, "label" | "labelAr" | "helpsWith" | "category" | "tasks" | "prompt" | "keywords" | "sortOrder" | "active"> & { code?: string };
-const EMPTY: Draft = { code: "", label: "", labelAr: "", helpsWith: "", category: "", tasks: "", prompt: "", keywords: "", sortOrder: 1010, active: true };
+type Draft = Pick<Need, "label" | "labelAr" | "helpsWith" | "category" | "tasks" | "prompt" | "imagePrompt" | "videoPrompt" | "keywords" | "sortOrder" | "active"> & { code?: string };
+const EMPTY: Draft = { code: "", label: "", labelAr: "", helpsWith: "", category: "", tasks: "", prompt: "", imagePrompt: "", videoPrompt: "", keywords: "", sortOrder: 1010, active: true };
 
 function NeedForm({ initial, onSave, onCancel, busy }: { initial: Draft; onSave: (d: Draft) => void; onCancel?: () => void; busy: boolean }) {
   const [d, setD] = useState(initial);
@@ -52,8 +52,20 @@ function NeedForm({ initial, onSave, onCancel, busy }: { initial: Draft; onSave:
         <input id={`t-${id}`} className="input" maxLength={200} placeholder="Put on; Take off" value={d.tasks} onChange={(e) => set("tasks", e.target.value)} />
       </div>
       <div className="sm:col-span-2">
-        <label htmlFor={`p-${id}`} className="label">What the clothing must achieve (the AI image/video shows this)</label>
+        <label htmlFor={`p-${id}`} className="label">What the clothing must achieve (design brief)</label>
         <textarea id={`p-${id}`} rows={3} className="input" maxLength={1500} value={d.prompt} onChange={(e) => set("prompt", e.target.value)} />
+      </div>
+      <div className="sm:col-span-2">
+        <label htmlFor={`ip-${id}`} className="label">AI image prompt</label>
+        <textarea id={`ip-${id}`} rows={5} className="input text-sm" maxLength={3000} value={d.imagePrompt} onChange={(e) => set("imagePrompt", e.target.value)} />
+      </div>
+      <div className="sm:col-span-2">
+        <label htmlFor={`vp-${id}`} className="label">AI video prompt</label>
+        <textarea id={`vp-${id}`} rows={5} className="input text-sm" maxLength={3000} value={d.videoPrompt} onChange={(e) => set("videoPrompt", e.target.value)} />
+        <p className="mt-1 text-xs text-slate-500">
+          Filled in for each product: <code>{"{product}"}</code> is its name, <code>{"{person}"}</code> the wearer (a woman, or a man for kanduras),
+          and <code>{"{she}"}</code>, <code>{"{her}"}</code>, <code>{"{him}"}</code>, <code>{"{herself}"}</code> follow the wearer. Describe the disability literally, e.g. &ldquo;her right arm ends just below the elbow, with no right hand&rdquo;. Empty: a general prompt is built from the brief.
+        </p>
       </div>
       <div className="sm:col-span-2">
         <label htmlFor={`k-${id}`} className="label">Words shoppers use (comma separated, English and Arabic): Noor matches these</label>

@@ -67,6 +67,8 @@ export type LibrarySummary = {
 };
 export type Need = {
   id: string; code: string; label: string; labelAr: string; helpsWith: string; category: string; tasks: string; prompt: string; keywords: string;
+  /** AI prompt templates; {product}, {person}, {she}, {her}, {him}, {herself} are filled per product. */
+  imagePrompt: string; videoPrompt: string;
   sortOrder: number; active: boolean; media?: Partial<Record<string, number>>;
 };
 export type MediaCounts = Partial<Record<"APPROVED" | "PENDING" | "QUEUED" | "GENERATING" | "REJECTED" | "FAILED", number>>;

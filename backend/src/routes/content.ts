@@ -68,7 +68,7 @@ content.get("/products/:handle", can("content.view"), ah(async (req, res) => {
       images: forNeed(n.id, "IMAGE"),
       videos: forNeed(n.id, "VIDEO"),
       // The edit screen starts from these when a need has no AI version yet.
-      prompts: { IMAGE: needPrompt(n, product.title, "", "IMAGE"), VIDEO: needPrompt(n, product.title, "", "VIDEO") },
+      prompts: { IMAGE: needPrompt(n, product, "", "IMAGE"), VIDEO: needPrompt(n, product, "", "VIDEO") },
     })),
     // Studio media without a need, plus need media whose need was switched off.
     other: assets.filter((a) => !a.needId || !needs.some((n) => n.id === a.needId)),

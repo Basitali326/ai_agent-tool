@@ -87,8 +87,39 @@ export async function ensureMain(productId: string, needId: string | null, kind:
   if (approved.length && !approved.some((a) => a.isMain)) await setMain(approved[0].id);
 }
 
-/** The AI prompt for a need: what the need must show, on this exact garment, plus the admin's own notes. */
-export function needPrompt(need: { label: string; prompt: string }, productTitle: string, extra: string, kind: "IMAGE" | "VIDEO") {
+type PromptNeed = { label: string; prompt: string; imagePrompt?: string; videoPrompt?: string };
+type ProductInfo = { title: string; productType?: string | null; tags?: string | null };
+
+/** Men's garments get a man in the scene; everything else a woman. */
+const isMens = (p: ProductInfo) => /\b(kandura|kandoora|thobe|dishdasha|ghutra|men'?s|man|male|boy'?s?)\b/i.test(`${p.title} ${p.productType ?? ""} ${p.tags ?? ""}`);
+
+/** Fills a need's prompt template for one product: the garment's name and who wears it. */
+export function fillTemplate(template: string, product: ProductInfo) {
+  const man = isMens(product);
+  const words: Record<string, string> = {
+    product: product.title,
+    person: man ? "a smiling Emirati man in a white ghutra" : "a smiling Emirati woman in a beige hijab",
+    she: man ? "he" : "she", She: man ? "He" : "She",
+    her: man ? "his" : "her", Her: man ? "His" : "Her",
+    him: man ? "him" : "her",
+    herself: man ? "himself" : "herself",
+  };
+  return template
+    .replace(/\{(\w+)\}/g, (m, k: string) => words[k] ?? m)
+    // A sentence that starts with {person} needs a capital letter.
+    .replace(/(^|[.!?]\s+)([a-z])/g, (_m, a: string, b: string) => a + b.toUpperCase());
+}
+
+/**
+ * The AI prompt for a need on one product. A need with its own template (written per need: the
+ * person, their disability described literally, the design solution and the action) uses it;
+ * otherwise a generic prompt is built from what the need must achieve. Admin notes are added last.
+ */
+export function needPrompt(need: PromptNeed, product: ProductInfo | string, extra: string, kind: "IMAGE" | "VIDEO") {
+  const p: ProductInfo = typeof product === "string" ? { title: product } : product;
+  const template = kind === "VIDEO" ? need.videoPrompt : need.imagePrompt;
+  if (template?.trim()) return [fillTemplate(template, p), extra.trim()].filter(Boolean).join(" ").slice(0, 3900);
+  const productTitle = p.title;
   const base =
     kind === "VIDEO"
       ? `Short product video of the garment "${productTitle}" showing how it meets this need: ${need.label}.`

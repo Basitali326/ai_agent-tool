@@ -82,7 +82,7 @@ async function start(req: Request, s: Start) {
   const product = await productFor(s.storeId, s.productId);
   s.input.baseAssetId = await checkBase(s.input.baseAssetId, product.id);
   const { keyword, need } = await claimKeyword(product.id, s.needId, s.kind);
-  const prompt = s.fullPrompt || (need ? needPrompt(need, product.title, s.notes, s.kind) : s.notes);
+  const prompt = s.fullPrompt || (need ? needPrompt(need, product, s.notes, s.kind) : s.notes);
   await takeQuota(req.user?.id, s.kind);
   try {
     return await enqueue({

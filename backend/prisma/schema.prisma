@@ -349,6 +349,9 @@ model Need {
   category  String   @default("") // body function from the Functional Needs List, e.g. "Mobility; Dignity/faith"
   tasks     String   @default("") // dressing tasks, e.g. "Put on; Take off"
   prompt    String   @default("") // what the clothing must achieve; the AI image/video shows it
+  // AI prompt templates; {product}, {person}, {she}, {her}, {him}, {herself} are filled per product (lib/needs.ts)
+  imagePrompt String @default("")
+  videoPrompt String @default("")
   keywords  String   @default("") // comma separated words shoppers use, e.g. "zip, zipper, hidden zip"
   sortOrder Int      @default(0)
   active    Boolean  @default(true)
