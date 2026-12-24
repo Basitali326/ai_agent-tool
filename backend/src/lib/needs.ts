@@ -93,6 +93,14 @@ type ProductInfo = { title: string; productType?: string | null; tags?: string |
 /** Men's garments get a man in the scene; everything else a woman. */
 const isMens = (p: ProductInfo) => /\b(kandura|kandoora|thobe|dishdasha|ghutra|men'?s|man|male|boy'?s?)\b/i.test(`${p.title} ${p.productType ?? ""} ${p.tags ?? ""}`);
 
+const WOMENS = /\b(abayas?|sheilas?|shaylas?|jalabiyas?|hijabs?|wom[ae]n'?s?|female|ladies|girl'?s?)\b|عباي|شيل|نسائي/i;
+/** Who a garment is made for, or null when the product data doesn't say. */
+export function madeFor(p: ProductInfo): "men" | "women" | null {
+  const men = isMens(p) || /كندور|رجالي/.test(`${p.title} ${p.productType ?? ""} ${p.tags ?? ""}`);
+  const women = WOMENS.test(`${p.title} ${p.productType ?? ""} ${p.tags ?? ""}`);
+  return men === women ? null : men ? "men" : "women";
+}
+
 /** Fills a need's prompt template for one product: the garment's name and who wears it. */
 export function fillTemplate(template: string, product: ProductInfo) {
   const man = isMens(product);
