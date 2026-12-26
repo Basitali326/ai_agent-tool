@@ -149,7 +149,7 @@ export default function Library() {
             multipart: file.size > 50 * 1048576,
             onUploadProgress: (p) => set(key, `Uploading… ${Math.round(p.percentage)}%`),
           });
-          set(key, "Checking…");
+          set(key, "Scanning for viruses… (up to 30 seconds)");
           await api("/library/register", { method: "POST", json: { ...meta, url: blob.url, name: file.name, mimeType: file.type } });
         } else {
           const p = new URLSearchParams(meta);
@@ -506,7 +506,7 @@ function FileDetails({
             <dt className="text-slate-400">Added</dt><dd>{new Date(file.createdAt).toLocaleString()}</dd>
             <dt className="text-slate-400">Source</dt><dd>{SOURCE[file.source]}</dd>
             {file.width && file.height ? (<><dt className="text-slate-400">Pixels</dt><dd>{file.width} × {file.height}</dd></>) : null}
-            <dt className="text-slate-400">Virus scan</dt><dd>{file.scanStatus === "CLEAN" ? "Passed" : "Not scanned (no scanner set up)"}</dd>
+            <dt className="text-slate-400">Virus scan</dt><dd>{file.scanStatus === "CLEAN" ? "Passed" : "Not scanned"}</dd>
             {file.product && (<><dt className="text-slate-400">Product</dt><dd className="truncate">{file.product.title}</dd></>)}
             {file.store && (<><dt className="text-slate-400">Store</dt><dd>{file.store.name}</dd></>)}
           </dl>

@@ -54,3 +54,6 @@ Thumbs.db
 
 # Local file storage (Media Library and generated media)
 uploads/
+
+# ClamAV, downloaded by vercel-build (scripts/fetch-clamav.mjs)
+clamav/

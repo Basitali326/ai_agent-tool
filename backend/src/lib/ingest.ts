@@ -1,12 +1,12 @@
 // Upload checks for every file that enters the Library: real file type, virus scan, image optimisation.
 //   1. Type check: the first bytes must match the type the browser claimed (a renamed .exe is refused).
-//   2. Virus scan: ClamAV (clamd) when CLAMAV_HOST is set, e.g. "127.0.0.1:3310". A configured scanner that
-//      is down refuses the upload (fail closed). Without CLAMAV_HOST files are marked SKIPPED.
+//   2. Virus scan with ClamAV (see lib/scanner.ts): the scan function on Vercel, or the daemon in CLAMAV_HOST.
+//      A scanner that is down refuses the upload (fail closed). With no scanner files are marked SKIPPED.
 //   3. Optimise images: fix rotation, max 2048 px, WebP, EXIF/GPS removed, plus a 400 px thumbnail.
 //      IMAGE_OPTIMIZE=off keeps images as uploaded (thumbnails are still made).
-import net from "node:net";
 import sharp from "sharp";
 import { HttpError } from "./http.js";
+import { scan } from "./scanner.js";
 
 const MAX_SIDE = 2048;
 const THUMB_SIDE = 400;
@@ -71,35 +71,14 @@ export function checkType(data: Buffer, claimed: string) {
   if (!ok) throw new HttpError(415, `The file content does not match its type (${claimed}). It may be renamed or damaged.`);
 }
 
-/** clamd INSTREAM over TCP. Resolves "CLEAN", rejects with 422 when a virus is found. */
-export async function virusScan(data: Buffer): Promise<"CLEAN" | "SKIPPED"> {
-  const target = process.env.CLAMAV_HOST?.trim();
-  if (!target) return "SKIPPED";
-  const [host, port = "3310"] = target.split(":");
-  const reply = await new Promise<string>((resolve, reject) => {
-    const sock = net.connect({ host, port: Number(port) });
-    let out = "";
-    sock.setTimeout(60_000, () => sock.destroy(new Error("Virus scanner timed out")));
-    sock.on("error", reject);
-    sock.on("data", (d) => (out += d.toString()));
-    sock.on("end", () => resolve(out));
-    sock.on("connect", () => {
-      sock.write("zINSTREAM\0");
-      const CHUNK = 64 * 1024;
-      for (let i = 0; i < data.length; i += CHUNK) {
-        const part = data.subarray(i, i + CHUNK);
-        const len = Buffer.alloc(4);
-        len.writeUInt32BE(part.length);
-        sock.write(len);
-        sock.write(part);
-      }
-      sock.end(Buffer.alloc(4)); // zero-length chunk ends the stream
-    });
-  }).catch((e: Error) => {
-    throw new HttpError(503, `Virus scanner is not reachable (${e.message}). Upload refused.`);
+/** "CLEAN" when the scan passed, "SKIPPED" when no scanner is set up. Throws HttpError on a virus or a scanner that is down. */
+export async function virusScan(data: Buffer, url?: string): Promise<"CLEAN" | "SKIPPED"> {
+  const r = await scan(data, url).catch((e: Error) => {
+    console.error("Virus scan failed", e);
+    throw new HttpError(503, "The virus scanner is not answering, so the file was not saved. Please try again in a minute.");
   });
-  if (/FOUND/.test(reply)) throw new HttpError(422, `Virus found: ${reply.replace(/^stream:\s*/, "").replace(/\s*FOUND[\s\0]*$/, "")}. Upload refused.`);
-  if (!/OK/.test(reply)) throw new HttpError(503, `Virus scan failed (${reply.replace(/\0/g, "").trim() || "no answer"}). Upload refused.`);
+  if (!r) return "SKIPPED";
+  if (r.status === "INFECTED") throw new HttpError(422, `Virus found (${r.virus}). The file was not saved.`);
   return "CLEAN";
 }
 
@@ -119,9 +98,9 @@ export type Ingested = {
 const withExt = (name: string, ext: string) => (/\.[a-z0-9]{1,5}$/i.test(name) ? name.replace(/\.[a-z0-9]{1,5}$/i, ext) : name + ext);
 
 /** Runs every check and returns the bytes to store. Throws HttpError when the file is refused. */
-export async function ingest(data: Buffer, mimeType: string, name: string, opts: { optimize?: boolean } = {}): Promise<Ingested> {
+export async function ingest(data: Buffer, mimeType: string, name: string, opts: { optimize?: boolean; url?: string } = {}): Promise<Ingested> {
   checkType(data, mimeType);
-  const scanStatus = await virusScan(data);
+  const scanStatus = await virusScan(data, opts.url);
   const out: Ingested = { data, mimeType, name, scanStatus };
   if (!THUMBABLE.has(mimeType)) return out;
   try {

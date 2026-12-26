@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "setup": "prisma migrate deploy && tsx src/seed.ts",
     "seed": "tsx src/seed.ts",
-    "vercel-build": "prisma generate && prisma migrate deploy && tsc -p tsconfig.json && tsx src/seed.ts",
+    "vercel-build": "node scripts/fetch-clamav.mjs && prisma generate && prisma migrate deploy && tsc -p tsconfig.json && tsx src/seed.ts",
     "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {

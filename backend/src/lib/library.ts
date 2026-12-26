@@ -69,11 +69,13 @@ export type NewFile = {
   storeId?: string | null;
   productId?: string | null;
   externalId?: string;
+  /** Where these same bytes already are in Vercel Blob, for the virus scan of large files. */
+  url?: string;
 };
 
 /** Checks (type, virus scan), optimises and stores a file, then records it. Throws HttpError if refused. */
 export async function addToLibrary(f: NewFile) {
-  const ok = await ingest(f.data, f.mimeType, f.name);
+  const ok = await ingest(f.data, f.mimeType, f.name, { url: f.url });
   const id = newId();
   const store = storage();
   const location = await store.put(libraryKey(id, ok.name), ok.data, ok.mimeType);

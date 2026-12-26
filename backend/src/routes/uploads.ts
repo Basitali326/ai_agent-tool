@@ -100,7 +100,7 @@ uploads.post("/register", can("media.upload"), ah(async (req, res) => {
     if (!(TYPES[b.kind] as readonly string[]).includes(mimeType)) throw new HttpError(415, `Unsupported file type ${mimeType}`);
     data = await readStored(b.url);
     checkType(data, mimeType);
-    scanStatus = await virusScan(data);
+    scanStatus = await virusScan(data, b.url);
   } catch (e) {
     await removeStored(b.url).catch(() => undefined);
     throw e;

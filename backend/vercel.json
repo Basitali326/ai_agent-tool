@@ -12,6 +12,10 @@
     "api/index.js": {
       "maxDuration": 300,
       "includeFiles": "{dist/**,public/**}"
+    },
+    "api/scan.js": {
+      "maxDuration": 300,
+      "includeFiles": "clamav/**"
     }
   },
   "crons": [

@@ -13,6 +13,7 @@ import { driverName, readStored, removeStored, sendStored } from "../lib/storage
 import { takeQuota } from "../lib/quota.js";
 import { ALLOWED_TYPES, KINDS, MAX_FILE, addToLibrary, cleanFolder, cleanTags, isAllowedType, libraryInclude as include } from "../lib/library.js";
 import { importShopifyMedia } from "../lib/shopifyMedia.js";
+import { scannerName } from "../lib/scanner.js";
 import { can } from "../lib/permissions.js";
 
 export const library = Router();
@@ -42,7 +43,7 @@ library.get("/mode", can("library.view", "library.upload"), (_req, res) => {
     blob: driverName() === "blob",
     maxMb: MAX_FILE / 1048576,
     types: ALLOWED_TYPES,
-    virusScan: !!process.env.CLAMAV_HOST,
+    virusScan: !!scannerName(),
     optimize: process.env.IMAGE_OPTIMIZE !== "off",
   });
 });
@@ -187,7 +188,7 @@ library.post("/register", can("library.upload"), ah(async (req, res) => {
     if (!isAllowedType(type)) throw new HttpError(415, "This file type is not allowed");
     const data = await readStored(b.url);
     await takeQuota(req.user?.id, "UPLOAD");
-    const f = await addToLibrary({ data, name: b.name, mimeType: type, folder: b.folder, tags: b.tags, ...(await links(b)) });
+    const f = await addToLibrary({ data, url: b.url, name: b.name, mimeType: type, folder: b.folder, tags: b.tags, ...(await links(b)) });
     res.status(201).json(f);
   } finally {
     await removeStored(b.url).catch((e) => console.error("Library: could not remove raw upload", e));
