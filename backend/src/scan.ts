@@ -9,10 +9,12 @@ import { chmod, copyFile, mkdir, readdir, symlink, writeFile } from "node:fs/pro
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { clamdScan } from "./lib/clamd.js";
 import { isScanUrl, validScanKey } from "./lib/scanner.js";
 
-const BUNDLE = path.resolve(process.env.CLAMAV_DIR || "clamav");
+// Next to dist/. Not from the working directory: on Vercel that is a level above this folder.
+const BUNDLE = process.env.CLAMAV_DIR || fileURLToPath(new URL("../clamav", import.meta.url));
 const RUN = process.env.CLAMAV_RUN_DIR || "/tmp/clamav";
 const SOCKET = path.join(RUN, "clamd.sock");
 const START_TIMEOUT = 90_000;
