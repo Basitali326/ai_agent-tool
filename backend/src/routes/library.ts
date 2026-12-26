@@ -13,7 +13,7 @@ import { driverName, readStored, removeStored, sendStored } from "../lib/storage
 import { takeQuota } from "../lib/quota.js";
 import { ALLOWED_TYPES, KINDS, MAX_FILE, addToLibrary, cleanFolder, cleanTags, isAllowedType, libraryInclude as include } from "../lib/library.js";
 import { importShopifyMedia } from "../lib/shopifyMedia.js";
-import { scannerName } from "../lib/scanner.js";
+import { scan, scannerName } from "../lib/scanner.js";
 import { can } from "../lib/permissions.js";
 
 export const library = Router();
@@ -193,6 +193,21 @@ library.post("/register", can("library.upload"), ah(async (req, res) => {
   } finally {
     await removeStored(b.url).catch((e) => console.error("Library: could not remove raw upload", e));
   }
+}));
+
+/**
+ * Scans a file that is already stored (added before scanning was on) and records a clean result.
+ * A virus is only reported: the file stays as it is until someone deletes it.
+ */
+library.post("/:id/scan", can("library.edit"), ah(async (req, res) => {
+  const f = await get(String(req.params.id));
+  const r = await scan(await readStored(f.location), f.location).catch((e: Error) => {
+    console.error("Virus scan failed", f.id, e);
+    throw new HttpError(503, "The virus scanner is not answering. Please try again in a minute.");
+  });
+  if (!r) throw new HttpError(503, "No virus scanner is set up");
+  await db.mediaFile.update({ where: { id: f.id }, data: { scanStatus: r.status === "CLEAN" ? "CLEAN" : "SKIPPED" } });
+  res.json(r);
 }));
 
 library.patch("/:id", can("library.edit"), ah(async (req, res) => {
