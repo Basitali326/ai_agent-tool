@@ -39,6 +39,7 @@ export type PreOrderCard = {
 export type PreOrder = PreOrderCard & {
   conversationId: string | null; source: "CHAT" | "WEB"; language: "en" | "ar"; shopifyOrder: string; notes: string; createdAt: string; confirmedAt: string | null;
 };
+export type PreOrderDetail = PreOrder & { shopDomain: string; product: { handle: string; imageUrl: string | null } | null };
 export type ChatMsg = {
   id?: string; role: "user" | "assistant"; content: string; cards?: ChatCard[]; rating?: number | null; createdAt?: string;
   reactions?: Reactions;
