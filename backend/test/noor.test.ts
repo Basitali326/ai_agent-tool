@@ -2,7 +2,7 @@
 // No database needed: these are the pure parts of lib/noor.ts and lib/needs.ts.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { isBareYes, memoryText, requestToUpdate, saidInChat, splitNeeds, yesNote } from "../src/lib/noor.js";
+import { cleanEmail, isBareYes, memoryText, requestToUpdate, saidInChat, splitNeeds, yesNote } from "../src/lib/noor.js";
 import { madeFor } from "../src/lib/needs.js";
 
 const u = (content: string) => ({ role: "user", content });
@@ -81,4 +81,11 @@ describe("changing a sent request", () => {
 
 describe("memory", () => {
   it("is marked as unconfirmed", () => assert.match(memoryText(["Father: dresses seated"]), /only if the shopper has also said or confirmed it in this chat/));
+});
+
+describe("cleanEmail", () => {
+  it("accepts a normal address and lower-cases it", () => assert.equal(cleanEmail(" Sara.A@Example.ae "), "sara.a@example.ae"));
+  it("rejects what is not an address", () => {
+    for (const bad of ["", "sara", "sara@", "sara@home", "a b@x.com", "x@y.com, z@y.com", "<x@y.com>"]) assert.equal(cleanEmail(bad), null, bad);
+  });
 });

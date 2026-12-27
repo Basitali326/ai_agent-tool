@@ -69,12 +69,12 @@ function Bubble({ role, color, children }: { role: string; color: string; childr
 export function PreOrderBox({ p }: { p: PreOrderCard }) {
   const rows: [string, string | string[]][] = [
     ["For", p.forWhom], ["Needs", p.needs], ["Made for them", p.changes], ["Size", p.size], ["Price", p.price],
-    ["Deliver to", [p.customerName, p.phone, p.area].filter(Boolean).join(" · ")],
+    ["Deliver to", [p.customerName, p.phone, p.email, p.area].filter(Boolean).join(" · ")],
   ];
   return (
     <div className="my-2 rounded-xl border border-slate-200 bg-white p-3 text-sm">
       <p className={`text-[11px] font-semibold uppercase tracking-wider ${p.status === "DRAFT" ? "text-brand" : "text-emerald-700"}`}>
-        {p.status === "DRAFT" ? "Pre-order · waiting for confirm" : p.status === "REQUESTED" ? `Price request · ${p.number}` : `${p.status.toLowerCase()} · ${p.number}`}
+        {p.status === "DRAFT" ? "Pre-order · waiting for confirm" : p.status === "REQUESTED" ? `Request sent · ${p.number}` : `${p.status.toLowerCase()} · ${p.number}`}
       </p>
       <p className="font-semibold">{p.productTitle}</p>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">

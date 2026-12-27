@@ -87,9 +87,9 @@
       thisProduct: "this piece",
       readAloud: "Read replies aloud", biggerText: "Bigger text", preorder: "Pre-order", draft: "Check and confirm",
       confirmed: "Confirmed", forWhom: "For", needs: "Needs", changes: "Made for them", size: "Size", deliver: "Deliver to",
-      confirm: "Confirm pre-order", change: "Change something", changeMsg: "I'd like to change something in the summary.",
+      confirm: "Send request", change: "Change something", changeMsg: "I'd like to change something in the summary.",
       onRequest: "Price on request", price: "Price", measure: "Measurements",
-      sendRequest: "Send price request", requested: "Price request sent", notOrder: "Not an order yet: our team sends the price on WhatsApp first",
+      sendRequest: "Send request", requested: "Request sent", notOrder: "Not a final order yet: our team confirms it with you first",
     },
     ar: {
       open: "افتح المحادثة", close: "أغلق المحادثة", send: "إرسال", message: "رسالة", switchLang: "English",
@@ -105,9 +105,9 @@
       thisProduct: "هذه القطعة",
       readAloud: "قراءة الردود بصوت عالٍ", biggerText: "نص أكبر", preorder: "طلب مسبق", draft: "راجع وأكّد",
       confirmed: "تم التأكيد", forWhom: "لـ", needs: "الاحتياجات", changes: "مصمم خصيصاً", size: "المقاس", deliver: "التوصيل إلى",
-      confirm: "تأكيد الطلب المسبق", change: "تعديل شيء", changeMsg: "أريد تعديل شيء في الملخص.",
+      confirm: "إرسال الطلب", change: "تعديل شيء", changeMsg: "أريد تعديل شيء في الملخص.",
       onRequest: "السعر عند الطلب", price: "السعر", measure: "المقاسات",
-      sendRequest: "إرسال طلب السعر", requested: "تم إرسال طلب السعر", notOrder: "ليس طلب شراء بعد: يرسل فريقنا السعر عبر واتساب أولاً",
+      sendRequest: "إرسال الطلب", requested: "تم إرسال الطلب", notOrder: "ليس طلباً نهائياً بعد: يؤكده فريقنا معك أولاً",
     },
   };
   var EMOJI = [["love", "❤️"], ["like", "👍"], ["meh", "😐"], ["dislike", "👎"]];
@@ -703,7 +703,7 @@
   /** Pre-order summary. A draft gets Confirm / Change buttons (only when it was just shown, not from history). */
   function preorderCard(c, live) {
     var ok = c.status !== "DRAFT";
-    var req = c.status === "REQUESTED" || (c.status === "DRAFT" && c.priceKnown === false);
+    var req = c.status === "REQUESTED" || c.status === "DRAFT";
     var rows = [];
     function add(label, value) {
       if (!value || (Array.isArray(value) && !value.length)) return;
@@ -714,7 +714,7 @@
     }
     add("forWhom", c.forWhom); add("needs", c.needs); add("changes", c.changes); add("size", c.size);
     add("price", req ? [c.price, t("notOrder")] : c.price); add("measure", c.measurements);
-    add("deliver", [c.customerName, c.phone, c.area].filter(Boolean).join(" · "));
+    add("deliver", [c.customerName, c.phone, c.email, c.area].filter(Boolean).join(" · "));
     var box = el("div", { class: "po" + (ok ? " ok" : ""), dir: "auto" }, [
       el("div", { class: "k", text: ok ? t(c.status === "REQUESTED" ? "requested" : "confirmed") + " · " + c.number : t("preorder") + " · " + t("draft") }),
       el("h3", { text: c.productTitle || "" }),

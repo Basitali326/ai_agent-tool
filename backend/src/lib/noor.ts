@@ -33,9 +33,9 @@ Photos:
 - Call show_product_media only with the id of the piece you are talking about. If it says there are no extra photos, say plainly "I can only show the main product photo for now." Never show photos of a different piece instead.
 - When the shopper asks about a feature or need (hidden zipper, velcro, magnets, snaps, seated cut...), call show_product_media with need set to it. It shows the saved photo or video for that need. If none is saved yet, describe it in words; never say you will make one.
 
-Price and "Sold out":
+Price and pre-order:
 - If a product has no price, say "price on request: our team confirms it before anything is made". Never say 0 or 0.0.
-- On this site, "Sold out" with no price means the piece is made to order. If asked, explain plainly: "Sold out on the site means we make it to order for you. You pre-order here, and our team sends the price and takes measurements on WhatsApp."
+- Pieces marked "Pre-order" on the site are made to order. There is no checkout and nothing is paid online. If asked, explain plainly: "You send a pre-order request here or with the Pre-order button on the page. Our team confirms the price and details with you on WhatsApp or by email, and only then is it an order."
 
 Order:
 - Before ordering, tell them: "Our team will take full measurements with you on WhatsApp before cutting." Height alone is not enough; you may note a size or measurements they already know.
@@ -43,10 +43,10 @@ Order:
 - Who a piece is for: the shopper is the one viewing the page, not the wearer. Each piece says "made for: women" or "made for: men". If the wearer is a man and the piece is for women (or the other way round), say so kindly before recommending it and ask: "This is a women's piece. Is it for him, or for someone else?". Offer pieces made for the wearer.
 - If the wearer changes (e.g. from her mother to herself, or "for me") or the story changes, drop the needs that belonged to the old story (seated, with help, size) and ask again. Never carry them over.
 - If a height, size or area is not a real answer ("maybe", "nowhere", "idk"), say kindly that you need a real one, or that the team can take measurements on WhatsApp, and ask again. Never fill it in yourself.
-- Ask for full name, a UAE mobile number (05X XXX XXXX) and delivery area, then call prepare_preorder. If the number is rejected, ask for it again in that format.
-- The summary card shows the price and a button. If the piece has a price, the button confirms the pre-order. If it has no price yet, the button only sends a price request: say clearly "This isn't an order yet. Our team will send you the price on WhatsApp, and nothing is made until you agree to it." Never call that a confirmed order.
+- Ask for full name, a UAE mobile number (05X XXX XXXX), email address and full delivery address (building or villa, street, area, emirate), then call prepare_preorder. You may ask for these together in one question. If the number or email is rejected, ask for it again. If the shopper has no email, leave it empty and go on.
+- The summary card shows a button that sends the pre-order request to the team. Say clearly "This isn't a final order yet. Our team will confirm the price and details with you on WhatsApp or by email, and nothing is made until you agree." Never call it a confirmed order.
 - Call confirm_preorder only after they clearly say yes to the summary, including the price line.
-- Afterwards give the number. For a price request say it is a request, not an order; for a priced piece say the pre-order is confirmed. Either way the team contacts them on WhatsApp for measurements. If they want to change something, call prepare_preorder again with the change. For a price request that was already sent (listed under "Sent price requests"), put its id in requestId: the same request is updated and keeps its number, so tell them it is updated, with that number. Use requestId "new" only when they clearly want one more piece on top of it.
+- Afterwards give the number and say it is a request the team will confirm on WhatsApp or by email. If they want to change something, call prepare_preorder again with the change. For a request that was already sent (listed under "Sent requests"), put its id in requestId: the same request is updated and keeps its number, so tell them it is updated, with that number. Use requestId "new" only when they clearly want one more piece on top of it.
 - In needs, list only needs of the person in forWhom that the shopper said in this chat, each with the shopper's own words as shopperWords. Needs you only know from memory or guessed are left off.
 
 Memory:
@@ -54,7 +54,7 @@ Memory:
 - Once they confirm it is the same person, check a remembered need before using it ("Does he still sit while dressing?").
 - Save only what the shopper said in this chat, about the person they said it about. Never copy one person's needs to another.
 - Write each note with whose fact it is, e.g. "Mother: dresses seated with help", "Shopper herself: height 165 cm".
-- Call remember_shopper whenever you learn something lasting: who they shop for, how that person dresses, the easier hand, devices, sizes, fabric likes and dislikes, their first name. Never store phone numbers or addresses.
+- Call remember_shopper whenever you learn something lasting: who they shop for, how that person dresses, the easier hand, devices, sizes, fabric likes and dislikes, their first name. Never store phone numbers, emails or addresses.
 - When the shopper changes an answer (e.g. "with help" becomes "I want to dress myself"), call remember_shopper with the new fact and put the old note, copied exactly from memory, in forget. Always follow the latest answer.
 - Never ask something the shopper has just told you in this chat; if they say who it is for, take it.
 
@@ -197,7 +197,9 @@ export type PreOrderCard = {
   measurements: string;
   customerName: string;
   phone: string;
+  email: string;
   area: string;
+  quantity: number;
 };
 
 export const orderNumber = (n: number) => `Q-${1000 + n}`;
@@ -219,7 +221,9 @@ export const preorderCard = (p: PreOrderRow): PreOrderCard => ({
   measurements: "Our team takes full measurements with you on WhatsApp before cutting",
   customerName: p.customerName,
   phone: p.phone,
+  email: p.email,
   area: p.area,
+  quantity: p.quantity,
 });
 
 const s = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -240,6 +244,12 @@ export function uaeMobile(raw: string) {
   return `+971 ${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5)}`;
 }
 
+/** A usable email address, lower-cased, else null. */
+export function cleanEmail(raw: string) {
+  const e = raw.trim().toLowerCase();
+  return e.length <= 120 && /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/.test(e) ? e : null;
+}
+
 const IMPLANT = /pacemaker|defibrillator|\bicd\b|implant(ed)? (cardiac )?device|منظم.{0,6}(ضربات|القلب)/i;
 const MAGNET = /magnet|مغناط/i;
 const NO_MAGNET = /\b(no|without|instead of|replace[sd]?|not|avoid)\b[^.]{0,30}magnet|magnet[^.]{0,20}\b(replaced|removed)\b|بدون.{0,10}مغناط|بدل.{0,10}مغناط/i;
@@ -256,7 +266,7 @@ export function safeChanges(changes: string[], context: string[], productText = 
   return { changes: needLine ? [NO_MAGNETS_LINE, ...kept] : kept, removed, implant: true };
 }
 
-/** Price requests this shopper has sent and the team has not closed: from this chat, or from this browser in the last 30 days. */
+/** Requests this shopper has sent and the team has not closed: from this chat, or from this browser in the last 30 days. */
 export const sentRequests = (storeId: string, conversationId?: string | null, visitorId?: string | null) => {
   const mine = [...(conversationId ? [{ conversationId }] : []), ...(visitorId ? [{ visitorId, createdAt: { gte: new Date(Date.now() - 30 * 864e5) } }] : [])];
   return mine.length
@@ -267,7 +277,7 @@ export const sentRequests = (storeId: string, conversationId?: string | null, vi
 const same = (a: string, b: string) => plain(a) === plain(b);
 
 /** Which sent request a new summary changes: the one the model named, else the same piece for the same wearer in this chat. */
-export function requestToUpdate<T extends { id: string; conversationId: string; productId: string | null; productTitle: string; forWhom: string }>(
+export function requestToUpdate<T extends { id: string; conversationId: string | null; productId: string | null; productTitle: string; forWhom: string }>(
   sent: T[],
   a: { requestId: string; conversationId: string; productId: string | null; productTitle: string; forWhom: string },
 ): T | null {
@@ -285,19 +295,19 @@ export function requestToUpdate<T extends { id: string; conversationId: string; 
 }
 
 /** What changed on a sent request, for the team (they may already have used the old number). */
-function changeNote(old: PreOrderRow, next: { phone: string; area: string; size: string; customerName: string; productTitle: string }) {
-  const parts = ([["phone", "phone"], ["area", "area"], ["size", "size"], ["customerName", "name"], ["productTitle", "piece"]] as const)
+function changeNote(old: PreOrderRow, next: { phone: string; email: string; area: string; size: string; customerName: string; productTitle: string }) {
+  const parts = ([["phone", "phone"], ["email", "email"], ["area", "address"], ["size", "size"], ["customerName", "name"], ["productTitle", "piece"]] as const)
     .filter(([k]) => old[k] !== next[k])
     .map(([k, label]) => `${label} was ${old[k] || "empty"}`);
   return parts.length ? `Changed by the shopper in chat: ${parts.join(", ")}.` : "";
 }
 
 /**
- * Creates the DRAFT for this conversation, or updates it if one is still open. A price request that was already
+ * Creates the DRAFT for this conversation, or updates it if one is still open. A request that was already
  * sent is changed in place (same number), so the team never gets two requests for one order.
  */
 export async function preparePreorder(
-  opts: { storeId: string; conversationId: string; visitorId?: string | null; memory?: string[]; chat: ChatLine[] },
+  opts: { storeId: string; conversationId: string; visitorId?: string | null; memory?: string[]; chat: ChatLine[]; language?: string },
   a: Record<string, unknown>,
 ) {
   const open = await db.preOrder.findFirst({ where: { conversationId: opts.conversationId, status: "DRAFT" } });
@@ -317,6 +327,8 @@ export async function preparePreorder(
   // Details not repeated in the change (e.g. only a new number) stay as they were on the sent request.
   const keep = (v: string, k: "productTitle" | "forWhom" | "size" | "customerName" | "area") => v || target?.[k] || "";
   const phone = uaeMobile(s(a.phone, 30) || target?.phone || "");
+  const rawEmail = s(a.email, 120);
+  const email = rawEmail ? cleanEmail(rawEmail) : (target?.email ?? open?.email ?? "");
   const oldNeeds = parseList(target?.needs);
   const elsewhere = !!target && target.conversationId !== opts.conversationId;
   const needs = splitNeeds(a.needs, opts.chat, oldNeeds);
@@ -332,6 +344,8 @@ export async function preparePreorder(
     size: keep(s(a.size, 60), "size"),
     customerName: keep(s(a.customerName, 80), "customerName"),
     phone: phone ?? "",
+    email: email ?? "",
+    ...(opts.language ? { language: opts.language } : {}),
     area: keep(s(a.area, 120), "area"),
     price: "",
     notes: s(a.notes, 500),
@@ -340,7 +354,8 @@ export async function preparePreorder(
     !data.productTitle && "which piece",
     !data.customerName && "full name",
     !phone && "a valid UAE mobile number (05X XXX XXXX); the one given is not a UAE mobile",
-    !realArea(data.area) && "a real delivery area in the UAE (e.g. Al Barsha, Dubai); the one given is not clear",
+    email === null && "a valid email address (or leave email empty if they have none)",
+    !realArea(data.area) && "a real delivery address in the UAE (e.g. Villa 12, Street 5, Al Barsha, Dubai); the one given is not clear",
     !realSize(data.size) && "a real size or height (e.g. 56 or 165 cm), or leave size empty so the team measures on WhatsApp",
   ].filter(Boolean);
   if (missing.length) return { error: `Not prepared. Still needed: ${missing.join(", ")}. Ask the shopper for it.` };
@@ -362,6 +377,8 @@ export async function preparePreorder(
   const safe = safeChanges(changes, [data.forWhom, ...needs.said, ...needs.unsaid, data.notes, ...(opts.memory ?? [])], productText);
   data.changes = JSON.stringify(safe.changes);
   if (target) {
+    // A price the team already set stays, as long as it is still the same piece.
+    if (!data.price && same(target.productTitle, data.productTitle)) data.price = target.price;
     const note = changeNote(target, data);
     data.notes = [note, data.notes && data.notes !== target.notes ? data.notes : "", target.notes].filter(Boolean).join(" ").slice(0, 500);
     // Only while it is still a request: if the team has just confirmed or cancelled it, nothing is changed.
@@ -377,7 +394,7 @@ export async function preparePreorder(
   return { row, implant: safe.implant, unsaid: needs.unsaid, updated: false };
 }
 
-/** DRAFT -> CONFIRMED. Only for a draft of this conversation (or this visitor). */
+/** DRAFT -> REQUESTED: the shopper sent it, and the team confirms it by hand. Only for a draft of this conversation (or this visitor). */
 export async function confirmPreorder(where: { id: string; storeId: string; conversationId?: string; visitorId?: string }) {
   const p = await db.preOrder.findFirst({
     where: {
@@ -389,6 +406,41 @@ export async function confirmPreorder(where: { id: string; storeId: string; conv
   });
   if (!p) return null;
   if (p.status !== "DRAFT") return p;
-  // No price yet: the shopper sends a price request. It only becomes an order once the team quotes and they agree.
-  return db.preOrder.update({ where: { id: p.id }, data: { status: p.price ? "CONFIRMED" : "REQUESTED", confirmedAt: new Date() } });
+  return db.preOrder.update({ where: { id: p.id }, data: { status: "REQUESTED", confirmedAt: new Date() } });
+}
+
+/** A request from the Pre-order form on a product page. It goes straight to the team: no chat and no checkout. */
+export async function createWebPreorder(
+  storeId: string,
+  a: { productHandle: string; variant: string; quantity: number; name: string; phone: string; email: string; address: string; emirate: string; size: string; notes: string; language: string },
+) {
+  const phone = uaeMobile(a.phone);
+  const email = cleanEmail(a.email);
+  const fields = [!s(a.name, 80) && "name", !phone && "phone", !email && "email", !realArea(a.address) && "address"].filter((f): f is string => !!f);
+  if (fields.length || !phone || !email) return { fields };
+  const product = await db.product.findFirst({ where: { storeId, handle: a.productHandle }, select: { id: true, title: true, price: true } });
+  if (!product) return { fields: ["product"] };
+  const size = [s(a.variant, 80), s(a.size, 60)].filter(Boolean).join(" · ");
+  const data = {
+    productTitle: product.title,
+    quantity: a.quantity,
+    size,
+    price: product.price && parseFloat(product.price) > 0 ? `From ${product.price} (final price confirmed with measurements)` : "",
+    customerName: s(a.name, 80),
+    phone,
+    email,
+    area: `${s(a.address, 200)}, ${a.emirate}`,
+    notes: s(a.notes, 500),
+    language: a.language,
+  };
+  // The same form sent twice (double tap, back button) stays one request.
+  const twin = await db.preOrder.findFirst({
+    where: { storeId, source: "WEB", status: "REQUESTED", productId: product.id, phone, email, size, area: data.area, notes: data.notes, quantity: a.quantity, customerName: data.customerName, createdAt: { gte: new Date(Date.now() - 10 * 60_000) } },
+  });
+  if (twin) return { row: twin };
+  return {
+    row: await db.preOrder.create({
+      data: { ...data, storeId, source: "WEB", productId: product.id, status: "REQUESTED", confirmedAt: new Date() },
+    }),
+  };
 }

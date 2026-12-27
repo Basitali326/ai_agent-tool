@@ -11,7 +11,7 @@ import { chat } from "../lib/chat.js";
 import { readDesign } from "../lib/design.js";
 import { env } from "../lib/env.js";
 import { audioExt, transcribe } from "../lib/groq.js";
-import { confirmPreorder, NOOR_NAME, NOOR_NAME_AR, orderNumber, preorderCard } from "../lib/noor.js";
+import { confirmPreorder, createWebPreorder, NOOR_NAME, NOOR_NAME_AR, orderNumber, preorderCard } from "../lib/noor.js";
 
 export const publicApi = Router();
 
@@ -45,7 +45,7 @@ type Bot = NonNullable<Awaited<ReturnType<typeof loadBot>>>;
 const loadBot = (key: string) => db.chatbot.findUnique({ where: { publicKey: key }, include: { store: true } });
 
 // Resolves the chatbot by public key and enforces enabled + origin + CORS.
-async function guard(req: Request, res: Response): Promise<boolean> {
+async function guard(req: Request, res: Response, needsChat = true): Promise<boolean> {
   const bot = await loadBot(String(req.params.key));
   if (!bot) throw new HttpError(404, "Unknown chatbot");
   const origin = req.get("origin");
@@ -59,12 +59,15 @@ async function guard(req: Request, res: Response): Promise<boolean> {
     res.status(204).end();
     return false;
   }
-  if (!bot.enabled) throw new HttpError(403, "Chatbot is turned off");
+  if (needsChat && !bot.enabled) throw new HttpError(403, "Chatbot is turned off");
   res.locals.bot = bot;
   return true;
 }
 const withBot = (req: Request, res: Response, next: NextFunction) =>
   guard(req, res).then((ok) => ok && next(), next);
+/** Same checks, but for store features that don't need the chat to be on. */
+const withStore = (req: Request, res: Response, next: NextFunction) =>
+  guard(req, res, false).then((ok) => ok && next(), next);
 
 publicApi.options("/chat/:key", withBot);
 publicApi.options("/chat/:key/config", withBot);
@@ -72,6 +75,7 @@ publicApi.options("/chat/:key/product/:handle", withBot);
 publicApi.options("/chat/:key/feedback", withBot);
 publicApi.options("/chat/:key/transcribe", withBot);
 publicApi.options("/chat/:key/preorder/confirm", withBot);
+publicApi.options("/chat/:key/preorder", withStore);
 
 publicApi.get("/chat/:key/config", withBot, (_req, res) => {
   const bot: Bot = res.locals.bot;
@@ -193,23 +197,49 @@ publicApi.post("/chat/:key/preorder/confirm", limiter, withBot, ah(async (req, r
     .object({ id: z.string().min(1).max(40), visitorId: z.string().min(4).max(64), language: z.enum(["en", "ar"]).optional() })
     .parse(req.body);
   const p = await confirmPreorder({ id: b.id, storeId: bot.storeId, visitorId: b.visitorId });
-  if (!p) throw new HttpError(404, "Pre-order not found");
+  if (!p?.conversationId) throw new HttpError(404, "Pre-order not found");
   const n = orderNumber(p.number);
   const ar = b.language === "ar";
-  const requested = p.status === "REQUESTED";
-  const reply = requested
-    ? ar
-      ? `تم إرسال طلب السعر ${n}. هذا ليس طلب شراء بعد: سيرسل لك فريقنا السعر عبر واتساب على ${p.phone} ويأخذ المقاسات، ولن نبدأ التفصيل قبل موافقتك على السعر.`
-      : `Your price request ${n} is sent. This isn't an order yet: our team will send you the price on WhatsApp at ${p.phone} and take your measurements. Nothing is made until you agree to the price.`
-    : ar
-      ? `تم تأكيد طلبك المسبق ${n}. سيتواصل معك فريقنا عبر واتساب على ${p.phone} لتأكيد المقاسات. شكراً لك، ونتمنى أن تحبه!`
-      : `Your pre-order ${n} is confirmed. Our team will message you on WhatsApp at ${p.phone} to take measurements. Thank you, I hope you love it!`;
+  const reply = ar
+    ? `تم إرسال طلبك المسبق ${n}. هذا ليس طلب شراء نهائياً بعد: سيؤكد لك فريقنا السعر والتفاصيل عبر واتساب على ${p.phone} أو بالبريد الإلكتروني، ولن نبدأ التفصيل قبل موافقتك.`
+    : `Your pre-order request ${n} is sent. This isn't a final order yet: our team will confirm the price and details with you on WhatsApp at ${p.phone} or by email. Nothing is made until you agree.`;
   const cards = [preorderCard(p)];
-  await db.chatMessage.create({ data: { conversationId: p.conversationId, role: "user", content: requested ? (ar ? "إرسال طلب السعر" : "Send price request") : ar ? "تأكيد" : "Confirm" } });
+  await db.chatMessage.create({ data: { conversationId: p.conversationId, role: "user", content: ar ? "إرسال الطلب" : "Send request" } });
   const saved = await db.chatMessage.create({
     data: { conversationId: p.conversationId, role: "assistant", content: reply, cards: JSON.stringify(cards) },
   });
   res.json({ conversationId: p.conversationId, messageId: saved.id, reply, cards });
+}));
+
+const preorderLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 10, standardHeaders: true, legacyHeaders: false });
+const EMIRATES = ["Abu Dhabi", "Dubai", "Sharjah", "Ajman", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah"] as const;
+
+/** The Pre-order form on the store's product pages. Works even when the chat is turned off. */
+publicApi.post("/chat/:key/preorder", preorderLimiter, withStore, ah(async (req, res) => {
+  const bot: Bot = res.locals.bot;
+  const b = z
+    .object({
+      productHandle: z.string().min(1).max(255),
+      variant: z.string().max(80).default(""),
+      quantity: z.number().int().min(1).max(20).default(1),
+      name: z.string().max(80),
+      phone: z.string().max(30),
+      email: z.string().max(120),
+      address: z.string().max(200),
+      emirate: z.enum(EMIRATES),
+      size: z.string().max(60).default(""),
+      notes: z.string().max(500).default(""),
+      language: z.enum(["en", "ar"]).default("en"),
+      website: z.string().max(200).default(""), // hidden field: only bots fill it
+    })
+    .parse(req.body);
+  if (b.website) throw new HttpError(400, "Not sent");
+  const r = await createWebPreorder(bot.storeId, b);
+  if (r.fields) {
+    res.status(422).json({ error: "Check the highlighted details", fields: r.fields });
+    return;
+  }
+  res.status(201).json({ number: orderNumber(r.row.number) });
 }));
 
 // Voice input: the widget posts the recorded clip as the raw body (Content-Type audio/*) and gets the transcript,

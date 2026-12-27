@@ -19,7 +19,7 @@ export const MODULES: Module[] = [
     key: "conversations", label: "Conversations", group: "Chatbot",
     actions: [["view", "Read conversations"], ["edit", "Rate replies and send them to training"], ["delete", "Delete conversations"]],
   },
-  { key: "preorders", label: "Pre-orders", group: "Chatbot", actions: [["view", "See pre-orders"], ["edit", "Change pre-order status"]] },
+  { key: "preorders", label: "Pre-orders", group: "Pre-orders", actions: [["view", "See pre-orders"], ["edit", "Change pre-order status, price and Shopify order number"]] },
   {
     key: "knowledge", label: "Knowledge", group: "Chatbot",
     actions: [["view", "See knowledge documents"], ["create", "Sync the store and upload files"], ["delete", "Delete documents and clear the answer cache"]],

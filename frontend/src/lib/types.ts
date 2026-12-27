@@ -33,10 +33,12 @@ export type ChatCard =
   | { type: "steps"; items: string[] }
   | PreOrderCard;
 export type PreOrderCard = {
-  type: "preorder"; id: string; number: string; status: "DRAFT" | "REQUESTED" | "CONFIRMED" | "DONE" | "CANCELLED"; productTitle: string;
-  forWhom: string; needs: string[]; changes: string[]; size: string; price: string; measurements: string; customerName: string; phone: string; area: string;
+  type: "preorder"; id: string; number: string; status: "DRAFT" | "REQUESTED" | "CONFIRMED" | "ORDERED" | "DONE" | "CANCELLED"; productTitle: string;
+  forWhom: string; needs: string[]; changes: string[]; size: string; price: string; priceKnown: boolean; measurements: string; customerName: string; phone: string; email: string; area: string; quantity: number;
 };
-export type PreOrder = PreOrderCard & { conversationId: string; notes: string; createdAt: string; confirmedAt: string | null };
+export type PreOrder = PreOrderCard & {
+  conversationId: string | null; source: "CHAT" | "WEB"; language: "en" | "ar"; shopifyOrder: string; notes: string; createdAt: string; confirmedAt: string | null;
+};
 export type ChatMsg = {
   id?: string; role: "user" | "assistant"; content: string; cards?: ChatCard[]; rating?: number | null; createdAt?: string;
   reactions?: Reactions;

@@ -315,21 +315,26 @@ model PreOrder {
   id             String    @id @default(cuid())
   number         Int       @unique @default(autoincrement()) // shown as Q-<1000 + number>
   storeId        String
-  conversationId String
+  source         String    @default("CHAT") // CHAT = Noor, WEB = the form on the product page
+  conversationId String? // empty for WEB
   visitorId      String?
   productId      String?
   productTitle   String
+  quantity       Int       @default(1)
   forWhom        String    @default("")
   needs          String    @default("[]") // JSON array of the shopper's needs
   changes        String    @default("[]") // JSON array of the adaptations to make
   size           String    @default("")
-  price          String    @default("") // from the catalogue; empty = to be confirmed
+  price          String    @default("") // from the catalogue, or what the team agreed; empty = to be confirmed
   customerName   String
   phone          String
-  area           String
+  email          String    @default("")
+  area           String // full delivery address
+  language       String    @default("en") // en | ar, for the team's message
   notes          String    @default("")
-  status         String    @default("DRAFT")
-  confirmedAt    DateTime?
+  status         String    @default("DRAFT") // DRAFT (chat summary) > REQUESTED (new) > CONFIRMED > ORDERED > DONE, or CANCELLED
+  shopifyOrder   String    @default("") // number of the Shopify order the team made by hand
+  confirmedAt    DateTime? // when the shopper sent it
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   store          Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)

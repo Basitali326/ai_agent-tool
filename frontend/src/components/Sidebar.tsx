@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/useAuth";
 import { canOpen } from "@/lib/access";
+import { api } from "@/lib/api";
 import ChangePassword from "./ChangePassword";
 
 const ICONS = {
@@ -13,6 +14,7 @@ const ICONS = {
   spark: "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6",
   folder: "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5zM8 16l2.5-3 2 2.2L14 13.5l2.5 2.5",
   ai: "M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3M6 6h12v12H6zM10 10h4v4h-4z",
+  bag: "M5 8h14l1 12H4zM9 8V6.5a3 3 0 0 1 6 0V8",
   users: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 3.5 6",
 } as const;
 
@@ -20,7 +22,8 @@ type Item = { label: string; icon: keyof typeof ICONS; href?: string; children?:
 
 const NAV: Item[] = [
   { label: "Dashboard", icon: "home", href: "/dashboard" },
-  { label: "Chatbot", icon: "chat", children: [["/chatbot", "Settings"], ["/conversations", "Conversations"], ["/preorders", "Pre-orders"], ["/knowledge", "Knowledge"], ["/feedback", "Feedback"]] },
+  { label: "Chatbot", icon: "chat", children: [["/chatbot", "Settings"], ["/conversations", "Conversations"], ["/knowledge", "Knowledge"], ["/feedback", "Feedback"]] },
+  { label: "Pre-orders", icon: "bag", href: "/preorders" },
   { label: "Library", icon: "folder", href: "/library" },
   { label: "Catalog", icon: "box", children: [["/products", "Products"], ["/stores", "Stores"]] },
   { label: "Content", icon: "spark", children: [["/content", "Products"], ["/approvals", "Approvals"], ["/needs", "Needs"], ["/images", "Image studio"], ["/videos", "Video studio"]] },
@@ -55,6 +58,7 @@ export default function Sidebar() {
   const current = nav.find((n) => n.children?.some(([h]) => active(h)))?.label;
   const [open, setOpen] = useState<Record<string, boolean>>(current ? { [current]: true } : {});
   const [mobile, setMobile] = useState(false);
+  const newPreorders = useNewPreorders(!!user && canOpen(user, "/preorders"), path);
 
   // Open the group of the page you navigate to, and close the mobile drawer.
   useEffect(() => {
@@ -87,6 +91,11 @@ export default function Sidebar() {
               >
                 <Icon d={ICONS[item.icon]} />
                 {item.label}
+                {item.href === "/preorders" && newPreorders > 0 && (
+                  <span className="ml-auto rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">
+                    {newPreorders}<span className="sr-only"> new</span>
+                  </span>
+                )}
               </Link>
             ) : (
               <div key={item.label}>
@@ -140,6 +149,25 @@ export default function Sidebar() {
       </dialog>
     </>
   );
+}
+
+/** Number of new pre-orders: checked on every page change, once a minute, and when one is handled. */
+function useNewPreorders(on: boolean, path: string) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    const check = () => {
+      if (!document.hidden) api<{ count: number }>("/preorders/new-count").then((r) => setCount(r.count)).catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, 60_000);
+    window.addEventListener("preorders-changed", check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("preorders-changed", check);
+    };
+  }, [on, path]);
+  return count;
 }
 
 const Brand = () => (
