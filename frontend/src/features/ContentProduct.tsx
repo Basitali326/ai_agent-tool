@@ -216,7 +216,7 @@ export default function ContentProduct() {
       {data.other.length > 0 && (
         <section className="card mt-8">
           <h2 className="mb-1 text-lg font-semibold">Other media for this product</h2>
-          <p className="mb-4 text-sm text-slate-500">Made in the studios without a need. These go to the Shopify product gallery when approved.</p>
+          <p className="mb-4 text-sm text-slate-500">Made in the studios without a need. Approved ones show in the chat. They are not added to the Shopify product.</p>
           <div className="flex flex-wrap gap-3">
             {other.shown.map((a) => <MediaCard key={a.id} a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => setPopupId(x.id)} className="w-28" />)}
           </div>

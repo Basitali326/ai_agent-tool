@@ -46,7 +46,7 @@ export default function Images() {
 
   return (
     <>
-      <PageHeader title="Image studio" sub="Your image library per product: upload photos or generate them with AI. Approved images show on the Shopify product and in the chat." />
+      <PageHeader title="Image studio" sub="Your image library per product: upload photos or generate them with AI. Approved images show in the chat." />
       <Alert msg={error} />
       <div className="card mb-8 space-y-5">
         <StoreProductPicker onChange={onPick} />

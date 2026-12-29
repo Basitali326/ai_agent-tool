@@ -1,7 +1,7 @@
 "use client";
 // Review queue for every product: search, pick a status tab, then approve or reject on the card or
-// open an item to see its prompt. Need media is approved for its need only; other media goes to the
-// Shopify product as well. Same look as Content > Products (the `content-library` palette).
+// open an item to see its prompt. Need media is approved for its need only; nothing approved here
+// goes to the Shopify product. Same look as Content > Products (the `content-library` palette).
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,7 +36,7 @@ const field = "h-8 rounded-lg border border-(--color-line) bg-white px-2.5 text-
 
 function ApprovalCard({ a, progress, canApprove, act, onOpen }: { a: Asset; progress?: number; canApprove: boolean; act: AssetActions; onOpen: () => void }) {
   const name = a.product?.title ?? `Untitled ${noun(a)}`;
-  const what = a.need?.label ?? "Product gallery";
+  const what = a.need?.label ?? "No need";
   return (
     <li className="flex flex-col overflow-hidden rounded-xl border border-(--color-line) bg-white transition hover:shadow-md">
       <button type="button" tabIndex={-1} aria-hidden="true" onClick={onOpen} className="relative block h-[220px] w-full overflow-hidden bg-slate-100 [&_img]:object-top">
@@ -137,7 +137,7 @@ export default function Approvals() {
         </div>
         <div role="group" aria-label="Filters" className="grid w-full grid-cols-2 gap-2 border-t border-(--color-line) pt-2 sm:flex sm:flex-wrap sm:items-center">
           <Filter label="Product" all="All products" value={filters.productId} onChange={(productId) => setFilters({ ...filters, productId })} options={(options?.products ?? []).map((p) => [p.id, p.title])} />
-          <Filter label="Need" all="All needs" value={filters.needId} onChange={(needId) => setFilters({ ...filters, needId })} options={[...(options?.needs ?? []).map((n): [string, string] => [n.id, n.label]), ["none", "Product gallery (no need)"]]} />
+          <Filter label="Need" all="All needs" value={filters.needId} onChange={(needId) => setFilters({ ...filters, needId })} options={[...(options?.needs ?? []).map((n): [string, string] => [n.id, n.label]), ["none", "No need"]]} />
           <Filter label="Type" all="Images and videos" value={filters.kind} onChange={(kind) => setFilters({ ...filters, kind })} options={[["IMAGE", "Images"], ["VIDEO", "Videos"]]} />
           <Filter label="Made by" all="AI and uploaded" value={filters.source} onChange={(source) => setFilters({ ...filters, source })} options={[["AI", "Made with AI"], ["UPLOAD", "Uploaded"]]} />
           {(chosen.length > 0 || search) && (

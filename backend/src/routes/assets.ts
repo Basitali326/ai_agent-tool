@@ -1,11 +1,11 @@
-// Approval queue: approve (general media goes to the Shopify product), reject keeps history.
+// Approval queue: approve (for the portal and Noor, never the Shopify product gallery), reject keeps history.
 // Need media is approved for its need only, and one approved item per need + kind is the main one.
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
 import { sendStored } from "../lib/files.js";
-import { publishMedia, unpublishMedia } from "../lib/shopify.js";
+import { unpublishMedia } from "../lib/shopify.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
 import { ensureMain, setMain } from "../lib/needs.js";
 import { contentChanged } from "../lib/jobs.js";
@@ -40,7 +40,7 @@ assets.get("/", can("media.view", "products.view", "content.view"), ah(async (re
       source: z.enum(["AI", "UPLOAD"]).optional(),
       storeId: z.string().optional(),
       productId: z.string().optional(),
-      needId: z.string().optional(), // "none" = product gallery media, made for no need
+      needId: z.string().optional(), // "none" = general product media, made for no need
       q: z.string().trim().max(100).optional(),
     })
     .and(pageQuery)
@@ -94,8 +94,8 @@ assets.get("/:id/file", can("media.view", "products.view", "content.view"), ah(a
 }));
 
 /**
- * Approves an item. General media is published to the Shopify product gallery. Media made for a
- * functional need is not: it is shown only for that need (Noor), never in the gallery or "How to wear".
+ * Approves an item for the portal and Noor. Nothing is added to the Shopify product gallery.
+ * Media made for a functional need is shown only for that need, never in "How to wear".
  */
 /** `main`: on approve, also make this the one shoppers see for its need (the edit screen does this). */
 const reviewBody = z.object({ note: z.string().trim().max(1000).optional(), main: z.boolean().optional() });
@@ -113,24 +113,9 @@ assets.post("/:id/approve", can("media.approve"), ah(async (req, res) => {
   const a = await get(String(req.params.id));
   if (a.status !== "PENDING" && a.status !== "REJECTED") throw new HttpError(409, `Cannot approve a ${a.status} asset`);
   if (!a.filePath) throw new HttpError(409, "Asset has no file");
-  if (a.needId) {
-    await db.asset.update({ where: { id: a.id }, data: { status: "APPROVED", publishedAt: new Date(), error: null, ...noteData(note) } });
-    if (main) await setMain(a.id);
-    else await ensureMain(a.productId, a.needId, a.kind);
-    res.json(await changed(a.id));
-    return;
-  }
-  const mediaId = await publishMedia({
-    storeId: a.storeId,
-    productId: a.productId,
-    kind: a.kind as "IMAGE" | "VIDEO",
-    filePath: a.filePath,
-    alt: a.title || a.prompt,
-  });
-  await db.asset.update({
-    where: { id: a.id },
-    data: { status: "APPROVED", shopifyMediaId: mediaId, publishedAt: new Date(), error: null, ...noteData(note) },
-  });
+  await db.asset.update({ where: { id: a.id }, data: { status: "APPROVED", publishedAt: new Date(), error: null, ...noteData(note) } });
+  if (a.needId && main) await setMain(a.id);
+  else await ensureMain(a.productId, a.needId, a.kind);
   res.json(await changed(a.id));
 }));
 
@@ -163,7 +148,7 @@ assets.post("/:id/main", can("media.approve"), ah(async (req, res) => {
   res.json(await changed(String(req.params.id)));
 }));
 
-/** Takes an approved item back to review (and off the Shopify gallery if it is there). */
+/** Takes an approved item back to review (and off the Shopify gallery if an earlier version put it there). */
 assets.post("/:id/unpublish", can("media.approve"), ah(async (req, res) => {
   const a = await get(String(req.params.id));
   if (a.status !== "APPROVED") throw new HttpError(409, "Asset is not approved");

@@ -62,7 +62,7 @@ export default function MediaUpload({
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <div className="flex items-center justify-between gap-4">
-        <p className="text-xs text-slate-500">Uploaded {noun}s are saved in the Library and wait in Approvals. Approved ones show on the Shopify product and in the chat.</p>
+        <p className="text-xs text-slate-500">Uploaded {noun}s are saved in the Library and wait in Approvals. Approved ones show in the chat.</p>
         <button className="btn-primary shrink-0" disabled={!!busy || !productId || !mode}>{busy || `Upload ${noun}`}</button>
       </div>
     </form>
