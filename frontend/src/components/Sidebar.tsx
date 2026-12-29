@@ -145,7 +145,7 @@ export default function Sidebar() {
           <h2 id="pw-title" className="font-semibold">Change password</h2>
           <button className="btn-ghost px-2 py-1" aria-label="Close" onClick={() => pwDialog.current?.close()}>✕</button>
         </div>
-        <div className="p-5"><ChangePassword /></div>
+        <div className="p-5"><ChangePassword onDone={() => pwDialog.current?.close()} /></div>
       </dialog>
     </>
   );

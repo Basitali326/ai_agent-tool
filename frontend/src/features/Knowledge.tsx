@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Pagination from "@/components/Pagination";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import type { KnowledgeDoc, Store, SyncAll } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
@@ -27,7 +28,6 @@ export default function Knowledge() {
   const [storeId, setStoreId] = useState("");
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [openId, setOpenId] = useState("");
   const [page, setPage] = useState(1);
@@ -38,7 +38,7 @@ export default function Knowledge() {
 
   const load = useCallback(() => {
     if (!storeId) return;
-    api<Data>(`/knowledge?storeId=${storeId}&page=${page}&pageSize=25`).then(setData).catch((e: Error) => setError(e.message));
+    api<Data>(`/knowledge?storeId=${storeId}&page=${page}&pageSize=25`).then((d) => (setData(d), setError(""))).catch((e: Error) => setError(e.message));
   }, [storeId, page]);
 
   useEffect(() => {
@@ -46,16 +46,13 @@ export default function Knowledge() {
     load();
   }, [load]);
 
-  const run = async (label: string, fn: () => Promise<string | void>) => {
+  const run = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
-    setError("");
-    setNotice("");
     try {
-      const msg = await fn();
-      if (msg) setNotice(msg);
+      toast.ok(await fn());
       load();
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
     } finally {
       setBusy("");
     }
@@ -64,7 +61,7 @@ export default function Knowledge() {
   const sync = () =>
     run("sync", async () => {
       const r = await api<SyncAll>(`/stores/${storeId}/sync-all`, { method: "POST" });
-      if (r.errors.length) setError(r.errors.join("\n"));
+      if (r.errors.length) toast.error(r.errors.join("\n"));
       return `Synced ${r.products} products, ${r.policies} policies, ${r.pages} pages${r.info ? " and store information" : ""}.`;
     });
 
@@ -73,7 +70,7 @@ export default function Knowledge() {
     const form = e.currentTarget;
     const file = (form.elements.namedItem("file") as HTMLInputElement).files?.[0];
     if (!file) return;
-    if (file.size > MAX_BYTES) return setError("File is larger than 3 MB.");
+    if (file.size > MAX_BYTES) return toast.error("File is larger than 3 MB.");
     run("upload", async () => {
       const r = await api<{ sections: number }>("/knowledge/files", {
         method: "POST",
@@ -100,6 +97,7 @@ export default function Knowledge() {
     if (!(await confirm({ title: `Remove "${d.title}" from the bot's knowledge?`, confirmLabel: "Remove", danger: true }))) return;
     run(d.id, async () => {
       await api(`/knowledge/${d.id}`, { method: "DELETE" });
+      return `Removed "${d.title}".`;
     });
   };
 
@@ -126,7 +124,6 @@ export default function Knowledge() {
         </select>
       </PageHeader>
       <Alert msg={error || stores.error} />
-      <Alert msg={notice} tone="ok" />
 
       {can("knowledge.create") && (
       <div className="mb-6 grid gap-4 lg:grid-cols-3">

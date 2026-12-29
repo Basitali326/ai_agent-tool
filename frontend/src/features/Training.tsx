@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import { Alert, Badge, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
 import Pagination from "@/components/Pagination";
@@ -20,16 +21,14 @@ export default function Training() {
   const [test, setTest] = useState("");
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState({ text: "", ok: false });
 
   async function run(key: string, fn: () => Promise<string | void>) {
     setBusy(key);
-    setMsg({ text: "", ok: false });
     try {
       const text = await fn();
-      if (text) setMsg({ text, ok: true });
+      if (text) toast.ok(text);
     } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
+      toast.error((e as Error).message);
     } finally {
       setBusy("");
     }
@@ -40,7 +39,7 @@ export default function Training() {
   return (
     <>
       <PageHeader title="Training" sub="Teach the model your brand's answers, then fine-tune it with OpenAI (minimum 10 examples)." />
-      <Alert msg={msg.text || examples.error || jobs.error} tone={msg.ok ? "ok" : "error"} />
+      <Alert msg={examples.error || jobs.error} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card space-y-4">
@@ -55,6 +54,7 @@ export default function Training() {
                 setQ("");
                 setA("");
                 await examples.reload();
+                return "Example added.";
               });
             }}
           >
@@ -80,7 +80,7 @@ export default function Training() {
                 <button
                   className="btn-ghost px-2 py-1 text-xs"
                   aria-label={`Delete example: ${ex.question}`}
-                  onClick={() => run(`d${ex.id}`, async () => { await api(`/training/examples/${ex.id}`, { method: "DELETE" }); await examples.reload(); })}
+                  onClick={() => run(`d${ex.id}`, async () => { await api(`/training/examples/${ex.id}`, { method: "DELETE" }); await examples.reload(); return "Example deleted."; })}
                 >
                   Delete
                 </button>
@@ -117,7 +117,7 @@ export default function Training() {
                 {j.error && <p className="text-xs text-red-700">{j.error}</p>}
                 {can("training.run") && (
                 <div className="mt-2 flex gap-2">
-                  <button className="btn-ghost px-2 py-1 text-xs" onClick={() => run(`r${j.id}`, async () => { await api(`/training/jobs/${j.id}/refresh`, { method: "POST" }); await jobs.reload(); })}>Refresh status</button>
+                  <button className="btn-ghost px-2 py-1 text-xs" onClick={() => run(`r${j.id}`, async () => { await api(`/training/jobs/${j.id}/refresh`, { method: "POST" }); await jobs.reload(); return "Status refreshed."; })}>Refresh status</button>
                   {j.fineTunedModel && !j.active && (
                     <button className="btn-primary px-2 py-1 text-xs" onClick={() => run(`a${j.id}`, async () => { await api(`/training/jobs/${j.id}/activate`, { method: "POST" }); await jobs.reload(); return "Model activated."; })}>Activate</button>
                   )}

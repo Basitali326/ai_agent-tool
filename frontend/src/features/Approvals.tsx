@@ -104,10 +104,7 @@ export default function Approvals() {
   const reload = useCallback(() => qc.invalidateQueries({ queryKey: ["assets"] }), [qc]);
   const act = useAssetActions(reload);
   const progress = useMakingPoll(data?.items ?? [], reload);
-  const open = (id: string) => {
-    act.clearMessage(); // the last item's result does not belong in this item's popup
-    setOpenId(id);
-  };
+  const open = (id: string) => setOpenId(id);
   const opened = openId ? data?.items.find((a) => a.id === openId) : null;
   const count = (s: Status[]) => (data?.counts ? s.reduce((n, k) => n + (data.counts?.[k] ?? 0), 0) : "…");
 
@@ -146,7 +143,7 @@ export default function Approvals() {
         </div>
       </div>
 
-      <Alert msg={act.message.text || error?.message || ""} tone={act.message.ok ? "ok" : "error"} />
+      <Alert msg={error?.message ?? ""} />
       {!data ? (
         !error && <div className={GRID}>{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-[330px]" />)}</div>
       ) : data.items.length === 0 ? (

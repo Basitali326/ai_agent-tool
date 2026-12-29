@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import type { Chatbot as Bot, ChatMsg, Design, Product, Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
@@ -17,7 +18,7 @@ export default function Chatbot() {
   const [storeId, setStoreId] = useState("");
   const [bot, setBot] = useState<Bot | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
-  const [msg, setMsg] = useState({ text: "", ok: false });
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [side, setSide] = useState<"look" | "test">("look");
   const [mockLang, setMockLang] = useState<"en" | "ar">("en");
@@ -29,7 +30,8 @@ export default function Chatbot() {
   useEffect(() => {
     if (!storeId) return;
     setBot(null);
-    api<Bot>(`/chatbot/store/${storeId}`).then(setBot).catch((e: Error) => setMsg({ text: e.message, ok: false }));
+    setLoadError("");
+    api<Bot>(`/chatbot/store/${storeId}`).then(setBot).catch((e: Error) => setLoadError(e.message));
     api<Product[]>(`/stores/${storeId}/products`).then(setProducts).catch(() => setProducts([]));
   }, [storeId]);
 
@@ -41,9 +43,9 @@ export default function Chatbot() {
       const { enabled, name, greeting, color, instructions, origins, design } = bot;
       const saved = await api<Bot>(`/chatbot/store/${storeId}`, { method: "PUT", json: { enabled, name, greeting, color, instructions, origins, design } });
       setBot({ ...bot, ...saved });
-      setMsg({ text: "Settings saved", ok: true });
+      toast.ok("Settings saved.");
     } catch (err) {
-      setMsg({ text: (err as Error).message, ok: false });
+      toast.error((err as Error).message);
     } finally {
       setSaving(false);
     }
@@ -51,8 +53,13 @@ export default function Chatbot() {
 
   async function rotate() {
     if (!(await confirm({ title: "Create a new key?", body: "The old embed code stops working.", confirmLabel: "Create key", danger: true }))) return;
-    const r = await api<Bot>(`/chatbot/store/${storeId}/rotate-key`, { method: "POST" });
-    setBot((b) => (b ? { ...b, publicKey: r.publicKey } : b));
+    try {
+      const r = await api<Bot>(`/chatbot/store/${storeId}/rotate-key`, { method: "POST" });
+      setBot((b) => (b ? { ...b, publicKey: r.publicKey } : b));
+      toast.ok("New key created. Copy the code again and replace it in your theme.");
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
   }
 
   if (!stores.data) return <PageSkeleton />;
@@ -75,7 +82,7 @@ export default function Chatbot() {
           {stores.data.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </PageHeader>
-      <Alert msg={msg.text || stores.error} tone={msg.ok ? "ok" : "error"} />
+      <Alert msg={loadError || stores.error} />
 
       {!bot ? (
         <PageSkeleton />
@@ -152,7 +159,7 @@ export default function Chatbot() {
               </p>
               <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">{snippet}</pre>
               <div className="flex gap-2">
-                <button type="button" className="btn-ghost" onClick={() => navigator.clipboard.writeText(snippet).then(() => setMsg({ text: "Copied", ok: true }))}>
+                <button type="button" className="btn-ghost" onClick={() => navigator.clipboard.writeText(snippet).then(() => toast.ok("Code copied."), () => toast.error("Could not copy. Select the code and copy it by hand."))}>
                   Copy code
                 </button>
                 {can("chatbot.edit") && <button type="button" className="btn-ghost" onClick={rotate}>New key</button>}

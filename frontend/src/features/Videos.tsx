@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useVideoOn } from "@/lib/media";
 import { useCan } from "@/lib/useAuth";
 import type { Asset, Product } from "@/lib/types";
-import { Alert, PageHeader } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import StoreProductPicker from "@/components/StoreProductPicker";
 import MediaLibrary from "@/components/MediaLibrary";
 import MediaUpload from "@/components/MediaUpload";
@@ -24,7 +25,6 @@ export default function Videos() {
   const [seconds, setSeconds] = useState("8");
   const [size, setSize] = useState("720x1280");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const onPick = useCallback((v: typeof sel) => setSel(v), []);
 
@@ -32,14 +32,14 @@ export default function Videos() {
     e.preventDefault();
     if (!sel.product) return;
     setBusy(true);
-    setError("");
     try {
       await api<Asset>("/generate/video", { method: "POST", json: { storeId: sel.storeId, productId: sel.product.id, prompt, title: title.trim(), seconds, size } });
+      toast.ok("The video is being made. It shows below when it is ready (a few minutes).");
       setPrompt("");
       setTitle("");
       setRefresh((r) => r + 1);
     } catch (err) {
-      setError((err as Error).message);
+      toast.error((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -48,7 +48,6 @@ export default function Videos() {
   return (
     <>
       <PageHeader title="Video studio" sub="Your video library per product. Approved videos show on the Shopify product and in the chat." />
-      <Alert msg={error} />
       <div className="card mb-8 space-y-5">
         <StoreProductPicker onChange={onPick} />
         <div>

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import type { LibrarySummary, MediaFile, MediaKind, Paged } from "@/lib/types";
 import { Alert, PageHeader, useDebounced } from "@/components/ui";
@@ -69,7 +70,6 @@ export default function Library() {
   const [page, setPage] = useState(1);
   const [view, setView] = useState<View>("grid");
   const [importing, setImporting] = useState(false);
-  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [drag, setDrag] = useState(false);
@@ -99,6 +99,7 @@ export default function Library() {
     if (q) p.set("q", q);
     try {
       setData(await api<Paged<MediaFile>>(`/library?${p}`));
+      setError("");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -123,18 +124,18 @@ export default function Library() {
 
   async function uploadFiles(list: File[]) {
     if (!list.length) return;
-    setError("");
     let mode: Mode;
     try {
       mode = await api<Mode>("/library/mode");
     } catch (e) {
-      return setError((e as Error).message);
+      return toast.error((e as Error).message);
     }
     const batch = list.map((f, i) => ({ key: `${Date.now()}-${i}-${f.name}`, name: f.name, status: "Waiting…" }));
     setJobs((j) => [...batch, ...j].slice(0, 30));
     const set = (key: string, status: string, err = false) => setJobs((j) => j.map((x) => (x.key === key ? { ...x, status, error: err } : x)));
     const meta = { folder: uploadFolder.trim(), tags: uploadTags };
 
+    let failed = 0;
     for (const [i, file] of list.entries()) {
       const key = batch[i].key;
       try {
@@ -161,24 +162,26 @@ export default function Library() {
         }
         set(key, "Saved");
       } catch (e) {
+        failed++;
         set(key, (e as Error).message, true);
       }
     }
+    const saved = list.length - failed;
+    if (saved) toast.ok(saved === 1 ? "1 file saved in the Library." : `${saved} files saved in the Library.`);
+    if (failed) toast.error(`${failed === 1 ? "1 file was" : `${failed} files were`} not saved. The reason is in the upload list.`);
     if (fileRef.current) fileRef.current.value = "";
     refresh();
   }
 
   async function importShopify() {
     setImporting(true);
-    setError("");
-    setNotice("");
     try {
       const r = await api<{ imported: number; skipped: number; errors: string[] }>("/library/import-shopify", { method: "POST", json: {} });
-      setNotice(`Imported ${r.imported} file(s) from Shopify${r.skipped ? `, ${r.skipped} already here or not supported` : ""}.`);
-      if (r.errors.length) setError(`Some files failed: ${r.errors.slice(0, 3).join("; ")}`);
+      toast.ok(`Imported ${r.imported} file(s) from Shopify${r.skipped ? `, ${r.skipped} already here or not supported` : ""}.`);
+      if (r.errors.length) toast.error(`Some files failed: ${r.errors.slice(0, 3).join("; ")}`);
       refresh();
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
     } finally {
       setImporting(false);
     }
@@ -201,7 +204,6 @@ export default function Library() {
         )}
       </PageHeader>
       <Alert msg={error} />
-      <Alert msg={notice} tone="ok" />
 
       {canUpload && (
       <div
@@ -418,7 +420,6 @@ function FileDetails({
   const [folder, setFolder] = useState(file.folder);
   const [tags, setTags] = useState(file.tags.join(", "));
   const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState({ text: "", ok: false });
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -440,10 +441,10 @@ function FileDetails({
     setBusy("save");
     try {
       const f = await api<MediaFile>(`/library/${file.id}`, { method: "PATCH", json: { name, alt, folder, tags } });
-      setMsg({ text: "Saved", ok: true });
+      toast.ok("Saved.");
       onChange(f);
     } catch (err) {
-      setMsg({ text: (err as Error).message, ok: false });
+      toast.error((err as Error).message);
     } finally {
       setBusy("");
     }
@@ -454,16 +455,21 @@ function FileDetails({
     setBusy("delete");
     try {
       await api(`/library/${file.id}`, { method: "DELETE" });
+      toast.ok("File deleted.");
       onDeleted();
     } catch (err) {
-      setMsg({ text: (err as Error).message, ok: false });
+      toast.error((err as Error).message);
       setBusy("");
     }
   }
 
   async function copyLink() {
-    await navigator.clipboard.writeText(new URL(fileUrl(file), location.origin).toString());
-    setMsg({ text: "Link copied", ok: true });
+    try {
+      await navigator.clipboard.writeText(new URL(fileUrl(file), location.origin).toString());
+      toast.ok("Link copied.");
+    } catch {
+      toast.error("Could not copy the link.");
+    }
   }
 
   return (
@@ -511,7 +517,6 @@ function FileDetails({
             {file.store && (<><dt className="text-slate-400">Store</dt><dd>{file.store.name}</dd></>)}
           </dl>
           {file.assetId && <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Used in Content{file.product ? ` for ${file.product.title}` : ""}. Delete it there to remove the file.</p>}
-          {msg.text && <p role="status" className={`text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.text}</p>}
           <div className="mt-auto flex flex-wrap gap-2 pt-2">
             {canEdit && <button className="btn-primary" disabled={!dirty || !!busy}>{busy === "save" ? "Saving…" : "Save"}</button>}
             <button type="button" className="btn-ghost" onClick={copyLink}>Copy link</button>

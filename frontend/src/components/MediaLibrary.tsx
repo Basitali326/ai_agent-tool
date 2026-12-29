@@ -59,7 +59,7 @@ export default function MediaLibrary({ kind, storeId, productId, refresh }: { ki
           </select>
         </div>
       </div>
-      <Alert msg={act.message.text || error?.message || ""} tone={act.message.ok ? "ok" : "error"} />
+      <Alert msg={error?.message ?? ""} />
       {!data ? (
         <div className="skeleton h-48" />
       ) : data.items.length === 0 ? (

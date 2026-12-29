@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { Alert, PageHeader, PageSkeleton } from "@/components/ui";
 import { useConfirm } from "@/components/ConfirmDialog";
 
@@ -73,7 +74,6 @@ export default function Roles() {
   const [selected, setSelected] = useState("");
   const [draft, setDraft] = useState<Draft>({ name: "", description: "", permissions: [] });
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState({ text: "", ok: false });
 
   const list = roles.data ?? [];
   const role = list.find((r) => r.id === selected);
@@ -86,22 +86,20 @@ export default function Roles() {
   useEffect(() => {
     if (selected === NEW) setDraft({ name: "", description: "", permissions: [] });
     else if (role) setDraft({ name: role.name, description: role.description, permissions: role.locked ? all : role.permissions });
-    setMsg({ text: "", ok: false });
   }, [selected, role, all]);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setMsg({ text: "", ok: false });
     try {
       const saved = selected === NEW
         ? await api<Role>("/roles", { method: "POST", json: draft })
         : await api<Role>(`/roles/${selected}`, { method: "PATCH", json: draft });
       await qc.invalidateQueries({ queryKey: ["roles"] });
       setSelected(saved.id);
-      setMsg({ text: "Saved. Users with this role get the change at once.", ok: true });
+      toast.ok("Role saved. Users with this role get the change at once.");
     } catch (err) {
-      setMsg({ text: (err as Error).message, ok: false });
+      toast.error((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -113,10 +111,11 @@ export default function Roles() {
     if (!ok) return;
     try {
       await api(`/roles/${role.id}`, { method: "DELETE" });
+      toast.ok(`Deleted the role "${role.name}".`);
       setSelected("");
       await qc.invalidateQueries({ queryKey: ["roles"] });
     } catch (err) {
-      setMsg({ text: (err as Error).message, ok: false });
+      toast.error((err as Error).message);
     }
   }
 
@@ -151,7 +150,6 @@ export default function Roles() {
 
         {(role || selected === NEW) && (
           <form onSubmit={save} className="card space-y-5">
-            <Alert msg={msg.text} tone={msg.ok ? "ok" : "error"} />
             {locked && (
               <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
                 The Super admin always has every permission, including users and roles. This role can&apos;t be changed, so you can never lock yourself out.

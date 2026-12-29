@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { ACCEPT, maxMb, uploadAsset, uploadMode, type UploadMode } from "@/lib/upload";
+import { toast } from "@/lib/toast";
 
 /** Upload pre-made videos or images for a product. They wait in Approvals and are saved in the Library. */
 export default function MediaUpload({
@@ -29,7 +30,6 @@ export default function MediaUpload({
     e.preventDefault();
     const files = Array.from(fileRef.current?.files ?? []);
     if (!files.length || !productId || !mode) return;
-    setError("");
     try {
       for (const [i, file] of files.entries()) {
         const label = files.length > 1 ? title || file.name.replace(/\.[^.]+$/, "") : title;
@@ -39,9 +39,10 @@ export default function MediaUpload({
       }
       setTitle("");
       if (fileRef.current) fileRef.current.value = "";
+      toast.ok(`${files.length > 1 ? `${files.length} ${noun}s` : `The ${noun} is`} uploaded. ${files.length > 1 ? "They wait" : "It waits"} for approval.`);
       onDone();
     } catch (err) {
-      setError((err as Error).message);
+      toast.error((err as Error).message);
     } finally {
       setBusy("");
     }

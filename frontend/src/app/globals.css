@@ -24,3 +24,8 @@ body:has(.content-library) {
   --color-line: #e6e3e9;
   background: #f8f7f9;
 }
+
+/* Toast messages (components/Toaster.tsx). */
+@keyframes toast-in { from { opacity: 0; transform: translateY(-0.5rem); } }
+.toast-in { animation: toast-in 180ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .toast-in { animation: none; } }

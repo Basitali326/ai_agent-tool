@@ -2,9 +2,10 @@
 import { useCallback, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import type { Asset, Product } from "@/lib/types";
-import { Alert, PageHeader } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import StoreProductPicker from "@/components/StoreProductPicker";
 import MediaLibrary from "@/components/MediaLibrary";
 import MediaUpload from "@/components/MediaUpload";
@@ -23,7 +24,6 @@ export default function Images() {
   const [size, setSize] = useState("1024x1024");
   const [useProductImage, setUseProductImage] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const onPick = useCallback((v: typeof sel) => setSel(v), []);
 
@@ -31,14 +31,14 @@ export default function Images() {
     e.preventDefault();
     if (!sel.product) return;
     setBusy(true);
-    setError("");
     try {
       await api<Asset>("/generate/image", { method: "POST", json: { storeId: sel.storeId, productId: sel.product.id, prompt, title: title.trim(), size, useProductImage } });
+      toast.ok("The image is being made. It shows below when it is ready.");
       setPrompt("");
       setTitle("");
       setRefresh((r) => r + 1);
     } catch (err) {
-      setError((err as Error).message);
+      toast.error((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -47,7 +47,6 @@ export default function Images() {
   return (
     <>
       <PageHeader title="Image studio" sub="Your image library per product: upload photos or generate them with AI. Approved images show on the Shopify product and in the chat." />
-      <Alert msg={error} />
       <div className="card mb-8 space-y-5">
         <StoreProductPicker onChange={onPick} />
         <div>

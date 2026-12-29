@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useAuth } from "@/lib/useAuth";
 import { Alert, PageHeader, PageSkeleton } from "@/components/ui";
 import Pagination, { usePaged } from "@/components/Pagination";
@@ -29,8 +30,13 @@ function PasswordNote({ email, password, onClose }: { email: string; password: s
         <button
           className="btn-ghost"
           onClick={async () => {
-            await navigator.clipboard.writeText(password).catch(() => {});
-            setCopied(true);
+            try {
+              await navigator.clipboard.writeText(password);
+              setCopied(true);
+              toast.ok("Password copied.");
+            } catch {
+              toast.error("Could not copy. Select the password and copy it by hand.");
+            }
           }}
         >
           {copied ? "Copied" : "Copy"}
@@ -50,20 +56,18 @@ export default function Users() {
   const [form, setForm] = useState({ email: "", name: "", roleId: "" });
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState({ text: "", ok: false });
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
 
   const reload = () => Promise.all([qc.invalidateQueries({ queryKey: ["users"] }), qc.invalidateQueries({ queryKey: ["roles"] })]);
 
   async function run(id: string, fn: () => Promise<unknown>, ok: string) {
     setBusy(id);
-    setMsg({ text: "", ok: false });
     try {
       await fn();
-      setMsg({ text: ok, ok: true });
+      toast.ok(ok);
       await reload();
     } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
+      toast.error((e as Error).message);
     } finally {
       setBusy("");
     }
@@ -84,7 +88,7 @@ export default function Users() {
       const ok = await confirm({ title: `Deactivate ${u.email}?`, body: "They are signed out at once and can't sign in until you reactivate them.", confirmLabel: "Deactivate", danger: true });
       if (!ok) return;
     }
-    await run(u.id, () => api(`/users/${u.id}`, { method: "PATCH", json: { active: !u.active } }), u.active ? "Deactivated." : "Reactivated.");
+    await run(u.id, () => api(`/users/${u.id}`, { method: "PATCH", json: { active: !u.active } }), `${u.email} is ${u.active ? "deactivated" : "active again"}.`);
   }
 
   async function resetPassword(u: PortalUser) {
@@ -107,7 +111,6 @@ export default function Users() {
         <button className="btn-primary" onClick={() => setAdding((a) => !a)}>{adding ? "Cancel" : "Add user"}</button>
       </PageHeader>
       <Alert msg={users.error?.message ?? roles.error?.message ?? ""} />
-      <Alert msg={msg.text} tone={msg.ok ? "ok" : "error"} />
       {secret && <PasswordNote {...secret} onClose={() => setSecret(null)} />}
 
       {adding && (

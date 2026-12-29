@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import type { ContentProduct, ContentProducts, ContentShow, MediaCounts, Store } from "@/lib/types";
 import { Alert, useDebounced, useLoad } from "@/components/ui";
@@ -154,7 +155,6 @@ export default function Content() {
   const [page, setPage] = useState(1);
   const [view, setView] = useState<View>("grid");
   const [syncing, setSyncing] = useState(false);
-  const [msg, setMsg] = useState({ text: "", ok: false });
 
   useEffect(() => {
     if (!storeId && stores.data?.[0]) setStoreId(stores.data[0].id);
@@ -182,13 +182,12 @@ export default function Content() {
 
   async function sync() {
     setSyncing(true);
-    setMsg({ text: "", ok: false });
     try {
       const { synced } = await api<{ synced: number }>(`/stores/${storeId}/sync`, { method: "POST" });
       await Promise.all([stores.reload(), qc.invalidateQueries({ queryKey: ["content-products"] })]);
-      setMsg({ text: `Synced ${synced} products from Shopify.`, ok: true });
+      toast.ok(`Synced ${synced} products from Shopify.`);
     } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
+      toast.error((e as Error).message);
     } finally {
       setSyncing(false);
     }
@@ -226,7 +225,6 @@ export default function Content() {
       </div>
 
       <Alert msg={list.error?.message || stores.error} />
-      <Alert msg={msg.text} tone={msg.ok ? "ok" : "error"} />
 
       {stores.data?.length === 0 ? (
         <div className="card text-sm text-slate-600">Add a store on the <Link className="underline" href="/stores">Stores</Link> page first.</div>

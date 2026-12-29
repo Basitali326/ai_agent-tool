@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import type { Question } from "@/lib/types";
 
@@ -20,6 +21,7 @@ export default function QuestionsEditor({ storeId, productId, onCount }: { store
     try {
       const r = await api<Question[]>(`/questions?${q}`);
       setItems(r);
+      setError("");
       onCount?.(r.length);
     } catch (e) {
       setError((e as Error).message);
@@ -29,14 +31,14 @@ export default function QuestionsEditor({ storeId, productId, onCount }: { store
     load();
   }, [load]);
 
-  async function run(fn: () => Promise<unknown>) {
+  async function run(fn: () => Promise<unknown>, ok: string) {
     setBusy(true);
-    setError("");
     try {
       await fn();
+      toast.ok(ok);
       await load();
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -48,7 +50,7 @@ export default function QuestionsEditor({ storeId, productId, onCount }: { store
       await api("/questions", { method: "POST", json: { storeId, productId: productId ?? "", text, textAr } });
       setText("");
       setTextAr("");
-    });
+    }, "Question added.");
   };
 
   const edit = (q: Question) => {
@@ -56,14 +58,14 @@ export default function QuestionsEditor({ storeId, productId, onCount }: { store
     if (t === null) return;
     const ar = prompt("Question (Arabic, optional):", q.textAr);
     if (ar === null) return;
-    run(() => api(`/questions/${q.id}`, { method: "PUT", json: { text: t, textAr: ar } }));
+    run(() => api(`/questions/${q.id}`, { method: "PUT", json: { text: t, textAr: ar } }), "Question saved.");
   };
 
   const move = (i: number, dir: -1 | 1) => {
     if (!items) return;
     const ids = items.map((q) => q.id);
     [ids[i], ids[i + dir]] = [ids[i + dir], ids[i]];
-    run(() => api("/questions/reorder", { method: "POST", json: { ids } }));
+    run(() => api("/questions/reorder", { method: "POST", json: { ids } }), "Order saved.");
   };
 
   return (
@@ -88,7 +90,7 @@ export default function QuestionsEditor({ storeId, productId, onCount }: { store
                 <button type="button" className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-30" disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`Move "${q.text}" up`}>↑</button>
                 <button type="button" className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-30" disabled={busy || i === items.length - 1} onClick={() => move(i, 1)} aria-label={`Move "${q.text}" down`}>↓</button>
                 <button type="button" className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-100" disabled={busy} onClick={() => edit(q)}>Edit</button>
-                <button type="button" className="rounded px-2 py-1 text-xs text-red-700 hover:bg-red-50" disabled={busy} onClick={() => run(() => api(`/questions/${q.id}`, { method: "DELETE" }))}>Remove</button>
+                <button type="button" className="rounded px-2 py-1 text-xs text-red-700 hover:bg-red-50" disabled={busy} onClick={() => run(() => api(`/questions/${q.id}`, { method: "DELETE" }), "Question removed.")}>Remove</button>
                 </>
                 )}
               </div>

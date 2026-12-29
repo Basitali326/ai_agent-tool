@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import type { Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
@@ -14,17 +15,15 @@ export default function Stores() {
   const empty = { name: "", shopDomain: "", token: "", clientId: "", clientSecret: "" };
   const [form, setForm] = useState(empty);
   const [mode, setMode] = useState<"client" | "token">("client");
-  const [msg, setMsg] = useState({ text: "", ok: false });
   const [busy, setBusy] = useState<string>("");
 
   async function run(key: string, fn: () => Promise<string>) {
     setBusy(key);
-    setMsg({ text: "", ok: false });
     try {
-      setMsg({ text: await fn(), ok: true });
+      toast.ok(await fn());
       await reload();
     } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
+      toast.error((e as Error).message);
     } finally {
       setBusy("");
     }
@@ -48,7 +47,6 @@ export default function Stores() {
   return (
     <>
       <PageHeader title="Stores" sub="Connect any number of Shopify stores" />
-      <Alert msg={msg.text} tone={msg.ok ? "ok" : "error"} />
 
       {can("stores.create") && (
       <form onSubmit={add} className="card mb-6 space-y-4">

@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import type { PreOrder, PreOrderDetail } from "@/lib/types";
 import { Alert, PageSkeleton } from "@/components/ui";
@@ -17,16 +18,15 @@ export default function PreOrderPage({ id }: { id: string }) {
   const can = useCan();
   const qc = useQueryClient();
   const { data: p, error: loadError } = useQuery({ queryKey: ["preorder", id], queryFn: () => api<PreOrderDetail>(`/preorders/${encodeURIComponent(id)}`) });
-  const [error, setError] = useState("");
 
-  const save = async (json: { status?: Status; price?: string; shopifyOrder?: string }) => {
-    setError("");
+  const save = async (json: { status?: Status; price?: string; shopifyOrder?: string }, ok: string) => {
     try {
       await api(`/preorders/${encodeURIComponent(id)}`, { method: "PATCH", json });
+      toast.ok(ok);
       await Promise.all([qc.invalidateQueries({ queryKey: ["preorder", id] }), qc.invalidateQueries({ queryKey: ["preorders"] })]);
       window.dispatchEvent(new Event("preorders-changed"));
     } catch (e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
     }
   };
 
@@ -42,7 +42,6 @@ export default function PreOrderPage({ id }: { id: string }) {
         <StatusPill status={p.status} />
         <p className="w-full text-sm text-slate-500">{when(p.confirmedAt ?? p.createdAt)} from {SOURCE[p.source]}</p>
       </div>
-      <Alert msg={error} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-4">
           <section className="card space-y-4" aria-label="Piece">
@@ -63,14 +62,14 @@ export default function PreOrderPage({ id }: { id: string }) {
               {p.notes && <Row label="Notes">{p.notes}</Row>}
             </dl>
           </section>
-          {edit && p.status === "REQUESTED" && <Message key={p.id} p={p} onPrice={(price) => save({ price })} />}
-          {edit && p.status === "CONFIRMED" && <ShopifyStep shop={shop} onSave={(n) => save({ status: "ORDERED", shopifyOrder: n })} />}
+          {edit && p.status === "REQUESTED" && <Message key={p.id} p={p} onPrice={(price) => save({ price }, "Price saved.")} />}
+          {edit && p.status === "CONFIRMED" && <ShopifyStep shop={shop} onSave={(n) => save({ status: "ORDERED", shopifyOrder: n }, "Shopify order saved.")} />}
           {edit && (
             <div className="flex flex-wrap gap-2">
-              {p.status === "REQUESTED" && <button className="btn-primary" onClick={() => save({ status: "CONFIRMED" })}>Customer agreed: confirm</button>}
-              {p.status === "ORDERED" && <button className="btn-primary" onClick={() => save({ status: "DONE" })}>Mark done</button>}
-              {(p.status === "DRAFT" || p.status === "REQUESTED" || p.status === "CONFIRMED") && <button className="btn-ghost" onClick={() => save({ status: "CANCELLED" })}>Cancel pre-order</button>}
-              {p.status === "CANCELLED" && <button className="btn-ghost" onClick={() => save({ status: "REQUESTED" })}>Restore</button>}
+              {p.status === "REQUESTED" && <button className="btn-primary" onClick={() => save({ status: "CONFIRMED" }, "Pre-order confirmed.")}>Customer agreed: confirm</button>}
+              {p.status === "ORDERED" && <button className="btn-primary" onClick={() => save({ status: "DONE" }, "Pre-order marked done.")}>Mark done</button>}
+              {(p.status === "DRAFT" || p.status === "REQUESTED" || p.status === "CONFIRMED") && <button className="btn-ghost" onClick={() => save({ status: "CANCELLED" }, "Pre-order cancelled.")}>Cancel pre-order</button>}
+              {p.status === "CANCELLED" && <button className="btn-ghost" onClick={() => save({ status: "REQUESTED" }, "Pre-order restored.")}>Restore</button>}
             </div>
           )}
         </div>

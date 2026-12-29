@@ -139,11 +139,6 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
               </div>
             </details>
             {a.error && !isMaking(a) && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700">{a.error}</p>}
-            {act.message.text && (
-              <p role={act.message.ok ? "status" : "alert"} className={`rounded-lg p-2 text-xs ${act.message.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
-                {act.message.text}
-              </p>
-            )}
           </div>
 
           <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-slate-100 bg-white p-4 empty:hidden">

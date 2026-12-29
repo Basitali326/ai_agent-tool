@@ -4,6 +4,7 @@
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
+import { toast } from "@/lib/toast";
 import type { Asset } from "./types";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useRejectBox } from "@/components/media/RejectDialog";
@@ -32,25 +33,23 @@ export type AssetActions = ReturnType<typeof useAssetActions>;
 
 /**
  * Review actions for media items. Each returns the changed item (or null when cancelled or failed);
- * `busy` is the id being worked on and `message` the last result for an Alert.
+ * `busy` is the id being worked on; the result shows as a toast.
  */
 export function useAssetActions(onChanged: () => unknown) {
   const confirm = useConfirm();
   const rejectBox = useRejectBox();
   const [busy, setBusy] = useState("");
-  const [message, setMessage] = useState({ text: "", ok: false });
 
   const run = useCallback(
     async (a: Asset, fn: () => Promise<Asset | null>, ok: string) => {
       setBusy(a.id);
-      setMessage({ text: "", ok: false });
       try {
         const out = await fn();
-        setMessage({ text: ok, ok: true });
+        toast.ok(ok);
         await onChanged();
         return out;
       } catch (e) {
-        setMessage({ text: (e as Error).message, ok: false });
+        toast.error((e as Error).message);
         return null;
       } finally {
         setBusy("");
@@ -63,8 +62,6 @@ export function useAssetActions(onChanged: () => unknown) {
 
   return {
     busy,
-    message,
-    clearMessage: () => setMessage({ text: "", ok: false }),
     /** `main`: also make it the version shoppers see for its need. */
     approve: (a: Asset, note?: string, main?: boolean) =>
       run(
@@ -114,8 +111,18 @@ export function useAssetActions(onChanged: () => unknown) {
   };
 }
 
+/** Items already announced, so a finished one is never announced twice. */
+const announced = new Set<string>();
+
+function announce(a: Asset) {
+  if (isMaking(a) || announced.has(a.id)) return;
+  announced.add(a.id);
+  if (a.status === "FAILED") toast.error(`The new ${noun(a)} could not be made${a.error ? `: ${a.error}` : "."}`);
+  else toast.ok(`The new ${noun(a)} is ready. It waits for approval.`);
+}
+
 /**
- * Polls items being made (every 5 s, 10 s when a video is among them) and calls `onDone`
+ * Polls items being made (every 5 s, 10 s when a video is among them), says so and calls `onDone`
  * when any of them finishes. Returns the latest state, e.g. video progress.
  */
 export function useMakingPoll(items: Asset[], onDone: () => unknown) {
@@ -129,6 +136,7 @@ export function useMakingPoll(items: Asset[], onDone: () => unknown) {
     staleTime: 0,
     queryFn: async () => {
       const fresh = await api<Asset[]>("/generate/status", { method: "POST", json: { ids } });
+      fresh.forEach(announce);
       if (fresh.some((a) => !isMaking(a))) await onDone();
       return fresh;
     },

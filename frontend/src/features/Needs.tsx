@@ -2,6 +2,7 @@
 import { useCallback, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import type { Need } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton } from "@/components/ui";
@@ -102,20 +103,18 @@ export default function Needs() {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState({ text: "", ok: false });
   const [find, setFind] = useState("");
   const [category, setCategory] = useState("");
 
   async function save(id: string | null, d: Draft) {
     setBusy(true);
-    setMsg({ text: "", ok: false });
     try {
       await api(id ? `/needs/${id}` : "/needs", { method: id ? "PATCH" : "POST", json: d });
       setEditing(null);
-      setMsg({ text: "Saved", ok: true });
+      toast.ok(id ? "Need saved." : "Need added.");
       await reload();
     } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -125,9 +124,10 @@ export default function Needs() {
     if (!(await confirm({ title: `Delete "${n.label}"?`, body: "Needs with media can't be deleted: switch them off instead.", confirmLabel: "Delete", danger: true }))) return;
     try {
       await api(`/needs/${n.id}`, { method: "DELETE" });
+      toast.ok(`Deleted "${n.label}".`);
       await reload();
     } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
+      toast.error((e as Error).message);
     }
   }
 
@@ -136,8 +136,7 @@ export default function Needs() {
       <PageHeader title="Needs" sub="Qiyafa Functional Needs List. Every product can hold several images and videos per need; the main approved one is what Noor shows when a shopper asks.">
         {can("needs.create") && <button className="btn-primary shrink-0" onClick={() => setEditing("new")}>Add need</button>}
       </PageHeader>
-      <Alert msg={error || (msg.ok ? "" : msg.text)} />
-      <Alert msg={msg.ok ? msg.text : ""} tone="ok" />
+      <Alert msg={error} />
       {editing === "new" && (
         <div className="card mb-6">
           <NeedForm initial={EMPTY} busy={busy} onSave={(d) => save(null, d)} onCancel={() => setEditing(null)} />

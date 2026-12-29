@@ -6,6 +6,7 @@
 // version makes it the one shoppers see for this need. Loaded only when opened.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import type { Asset, MediaFile, NeedMedia } from "@/lib/types";
 import { ACCEPT, maxMb, uploadAsset, type UploadMode } from "@/lib/upload";
 import { fileUrl, isMaking, promptOf, useAssetActions, useVideoOn, versionOf } from "@/lib/media";
@@ -74,7 +75,6 @@ export default function NeedStudio({
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState({ text: "", ok: false });
   const [picking, setPicking] = useState(false);
 
   useEffect(() => {
@@ -96,7 +96,6 @@ export default function NeedStudio({
     if (k === kind) return;
     setKind(k);
     setSelectedId((mainOf(k) ?? oldestFirst(k === "IMAGE" ? need.images : need.videos).at(-1))?.id ?? null);
-    setMsg({ text: "", ok: false });
   }
 
   // Arrow keys move between versions (not while typing).
@@ -124,20 +123,17 @@ export default function NeedStudio({
   const canApprove = can("media.approve");
   const canEdit = can("media.edit");
   const working = !!busy || !!act.busy;
-  const notice = act.message.text ? act.message : msg;
 
   /** Runs an action that adds a version, then selects the new one. */
   async function add(tag: string, fn: () => Promise<{ id: string } | unknown>, ok: string) {
     setBusy(tag);
-    setMsg({ text: "", ok: false });
-    act.clearMessage();
     try {
       const out = (await fn()) as { id?: string } | undefined;
       await onChanged();
       if (out?.id) setSelectedId(out.id);
-      setMsg({ text: ok, ok: true });
+      toast.ok(ok);
     } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
+      toast.error((e as Error).message);
     } finally {
       setBusy("");
     }
@@ -163,7 +159,7 @@ export default function NeedStudio({
   }
 
   function upload(file: File) {
-    if (!uploadMode) return setMsg({ text: "Upload settings are still loading. Try again.", ok: false });
+    if (!uploadMode) return toast.error("Upload settings are still loading. Try again.");
     add(
       "up",
       () => uploadAsset(file, { storeId: product.storeId, productId: product.id, kind, title: need.label, needId: need.id }, uploadMode, (p) => setBusy(`up|${p}`)),
@@ -436,11 +432,6 @@ export default function NeedStudio({
               </div>
             )}
 
-            {notice.text && (
-              <p role={notice.ok ? "status" : "alert"} className={`mx-5 mb-5 rounded-lg p-2.5 text-xs ${notice.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
-                {notice.text}
-              </p>
-            )}
           </aside>
         </div>
       </div>

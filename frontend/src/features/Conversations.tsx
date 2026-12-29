@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/useAuth";
 import type { ChatMsg, Paged, Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, ReactionSummary, useLoad } from "@/components/ui";
@@ -28,7 +29,7 @@ export default function Conversations() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
-  const [msg, setMsg] = useState({ text: "", ok: false });
+  const [error, setError] = useState("");
 
   useEffect(() => {
     const t = setTimeout(() => setQuery(search.trim()), 300);
@@ -38,7 +39,7 @@ export default function Conversations() {
 
   const loadRows = useCallback(() => {
     const q = new URLSearchParams({ page: String(page), pageSize: "20", ...(storeId && { storeId }), ...(source && { source }), ...(query && { q: query }) });
-    return api<Paged<Row>>(`/chatbot/conversations?${q}`).then(setRows).catch((e: Error) => setMsg({ text: e.message, ok: false }));
+    return api<Paged<Row>>(`/chatbot/conversations?${q}`).then((r) => (setRows(r), setError(""))).catch((e: Error) => setError(e.message));
   }, [storeId, source, query, page]);
 
   useEffect(() => {
@@ -47,13 +48,18 @@ export default function Conversations() {
 
   useEffect(() => {
     setDetail(null);
-    if (openId) api<Detail>(`/chatbot/conversations/${openId}`).then(setDetail).catch((e: Error) => setMsg({ text: e.message, ok: false }));
+    if (openId) api<Detail>(`/chatbot/conversations/${openId}`).then(setDetail).catch((e: Error) => setError(e.message));
   }, [openId]);
 
   async function rate(m: ChatMsg, rating: 1 | -1) {
     const next = m.rating === rating ? null : rating;
-    await api(`/chatbot/messages/${m.id}/rate`, { method: "POST", json: { rating: next } });
-    setDetail((d) => d && { ...d, messages: d.messages.map((x) => (x.id === m.id ? { ...x, rating: next } : x)) });
+    try {
+      await api(`/chatbot/messages/${m.id}/rate`, { method: "POST", json: { rating: next } });
+      setDetail((d) => d && { ...d, messages: d.messages.map((x) => (x.id === m.id ? { ...x, rating: next } : x)) });
+      toast.ok(next ? "Rating saved." : "Rating removed.");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
   }
 
   async function toTraining(m: ChatMsg) {
@@ -61,17 +67,22 @@ export default function Conversations() {
     if (answer === null) return;
     try {
       await api(`/chatbot/messages/${m.id}/to-training`, { method: "POST", json: { answer } });
-      setMsg({ text: "Added to Training", ok: true });
+      toast.ok("Added to Training.");
     } catch (e) {
-      setMsg({ text: (e as Error).message, ok: false });
+      toast.error((e as Error).message);
     }
   }
 
   async function remove() {
     if (!detail || !(await confirm({ title: "Delete this conversation?", confirmLabel: "Delete", danger: true }))) return;
-    await api(`/chatbot/conversations/${detail.id}`, { method: "DELETE" });
-    setOpenId("");
-    loadRows();
+    try {
+      await api(`/chatbot/conversations/${detail.id}`, { method: "DELETE" });
+      toast.ok("Conversation deleted.");
+      setOpenId("");
+      loadRows();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
   }
 
   if (!stores.data || !rows) return <PageSkeleton />;
@@ -92,7 +103,7 @@ export default function Conversations() {
           </select>
         </div>
       </PageHeader>
-      <Alert msg={msg.text || stores.error} tone={msg.ok ? "ok" : "error"} />
+      <Alert msg={error || stores.error} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
         <div>
