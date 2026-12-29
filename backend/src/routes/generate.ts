@@ -131,7 +131,7 @@ generate.post("/:id/regenerate", can("media.generate"), ah(async (req, res) => {
   const prev = (a.jobInput ?? {}) as Partial<JobInput>;
   const editThis = b.edit && a.kind === "IMAGE" && !!a.filePath;
   // An upload's saved "prompt" is only its title or file name: it needs a real prompt to run.
-  const prompt = b.prompt ?? (a.source === "AI" ? a.prompt : undefined);
+  const prompt = b.prompt ?? (a.nextPrompt || (a.source === "AI" ? a.prompt : undefined));
   if (!prompt) throw new HttpError(400, "Write what to change in the prompt first");
   const asset = await start(req, {
     kind: a.kind as "IMAGE" | "VIDEO", storeId: a.storeId, productId: a.productId, needId: a.needId,

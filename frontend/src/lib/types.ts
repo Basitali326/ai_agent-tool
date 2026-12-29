@@ -18,6 +18,8 @@ export type Asset = {
   needId?: string | null; keyword?: string | null; need?: { label: string } | null;
   /** The approved image / video Noor shows for its need. */
   isMain?: boolean; reviewNote?: string;
+  /** Prompt for the next version (improved on reject, or edited by hand). Empty = same as `prompt`. */
+  nextPrompt?: string;
   /** How it was made; `baseAssetId` is the image version it was edited from. */
   jobInput?: { baseAssetId?: string } | null;
 };

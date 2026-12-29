@@ -17,6 +17,8 @@ import StatusBadge from "@/components/media/StatusBadge";
 const MediaPopup = dynamic(() => import("@/components/media/MediaPopup"), { ssr: false });
 
 type Status = keyof MediaCounts;
+type Filters = { productId: string; needId: string; kind: string; source: string };
+const NO_FILTERS: Filters = { productId: "", needId: "", kind: "", source: "" };
 const TABS: [Status[], string][] = [
   [["PENDING"], "Awaiting approval"],
   [["APPROVED"], "Approved"],
@@ -63,18 +65,32 @@ function ApprovalCard({ a, progress, canApprove, act, onOpen }: { a: Asset; prog
   );
 }
 
+function Filter({ label, all, value, onChange, options }: { label: string; all: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
+  return (
+    <select aria-label={label} className={`${field} w-full min-w-0 sm:w-auto sm:max-w-52 ${value ? "border-brand text-brand" : ""}`} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{all}</option>
+      {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+    </select>
+  );
+}
+
 export default function Approvals() {
   const [tab, setTab] = useState(0);
-  const [kind, setKind] = useState("");
+  const [filters, setFilters] = useState(NO_FILTERS);
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
   const qc = useQueryClient();
   const canApprove = useCan()("media.approve");
-  useEffect(() => setPage(1), [tab, kind, q]);
+  useEffect(() => setPage(1), [tab, filters, q]);
+  const options = useQuery({
+    queryKey: ["assets", "filters"],
+    queryFn: () => api<{ products: { id: string; title: string }[]; needs: { id: string; label: string }[] }>("/assets/filters"),
+  }).data;
+  const chosen = Object.entries(filters).filter(([, v]) => v);
 
-  const params = new URLSearchParams({ status: TABS[tab][0].join(","), page: String(page), pageSize: String(PAGE_SIZE), ...(kind && { kind }), ...(q && { q }) }).toString();
+  const params = new URLSearchParams({ status: TABS[tab][0].join(","), page: String(page), pageSize: String(PAGE_SIZE), ...Object.fromEntries(chosen), ...(q && { q }) }).toString();
   const { data, error } = useQuery({
     queryKey: ["assets", params],
     queryFn: () => api<Paged<Asset> & { counts?: MediaCounts }>(`/assets?${params}`),
@@ -116,13 +132,17 @@ export default function Approvals() {
             </button>
           ))}
         </div>
-        <div className="flex min-w-64 flex-1 items-center justify-end gap-2">
+        <div className="flex min-w-48 flex-1 items-center justify-end">
           <input type="search" aria-label="Search approvals" maxLength={100} className={`${field} w-full min-w-0 xl:max-w-64`} placeholder="Search product, need or prompt..." value={search} onChange={(e) => setSearch(e.target.value)} />
-          <select aria-label="Type" className={`${field} shrink-0`} value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="">All types</option>
-            <option value="IMAGE">Images</option>
-            <option value="VIDEO">Videos</option>
-          </select>
+        </div>
+        <div role="group" aria-label="Filters" className="grid w-full grid-cols-2 gap-2 border-t border-(--color-line) pt-2 sm:flex sm:flex-wrap sm:items-center">
+          <Filter label="Product" all="All products" value={filters.productId} onChange={(productId) => setFilters({ ...filters, productId })} options={(options?.products ?? []).map((p) => [p.id, p.title])} />
+          <Filter label="Need" all="All needs" value={filters.needId} onChange={(needId) => setFilters({ ...filters, needId })} options={[...(options?.needs ?? []).map((n): [string, string] => [n.id, n.label]), ["none", "Product gallery (no need)"]]} />
+          <Filter label="Type" all="Images and videos" value={filters.kind} onChange={(kind) => setFilters({ ...filters, kind })} options={[["IMAGE", "Images"], ["VIDEO", "Videos"]]} />
+          <Filter label="Made by" all="AI and uploaded" value={filters.source} onChange={(source) => setFilters({ ...filters, source })} options={[["AI", "Made with AI"], ["UPLOAD", "Uploaded"]]} />
+          {(chosen.length > 0 || search) && (
+            <button type="button" className={`h-8 rounded-lg px-2 text-xs font-medium text-brand hover:underline ${focus}`} onClick={() => { setFilters(NO_FILTERS); setSearch(""); }}>Clear all</button>
+          )}
         </div>
       </div>
 
@@ -130,7 +150,7 @@ export default function Approvals() {
       {!data ? (
         !error && <div className={GRID}>{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-[330px]" />)}</div>
       ) : data.items.length === 0 ? (
-        <div className="card text-center text-sm text-slate-500">{q ? `Nothing in this tab matches "${q}".` : "Nothing in this tab right now."}</div>
+        <div className="card text-center text-sm text-slate-500">{q || chosen.length ? "Nothing in this tab matches your search and filters." : "Nothing in this tab right now."}</div>
       ) : (
         <>
           <ul className={GRID}>

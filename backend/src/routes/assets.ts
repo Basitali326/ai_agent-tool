@@ -9,6 +9,8 @@ import { publishMedia, unpublishMedia } from "../lib/shopify.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
 import { ensureMain, setMain } from "../lib/needs.js";
 import { contentChanged } from "../lib/jobs.js";
+import { improvePrompt } from "../lib/promptAi.js";
+import { improveLimiter } from "../lib/quota.js";
 import { can } from "../lib/permissions.js";
 
 export const assets = Router();
@@ -38,7 +40,7 @@ assets.get("/", can("media.view", "products.view", "content.view"), ah(async (re
       source: z.enum(["AI", "UPLOAD"]).optional(),
       storeId: z.string().optional(),
       productId: z.string().optional(),
-      needId: z.string().optional(),
+      needId: z.string().optional(), // "none" = product gallery media, made for no need
       q: z.string().trim().max(100).optional(),
     })
     .and(pageQuery)
@@ -48,7 +50,7 @@ assets.get("/", can("media.view", "products.view", "content.view"), ah(async (re
   const base = {
     ...(q.storeId ? { storeId: q.storeId } : {}),
     ...(q.productId ? { productId: q.productId } : {}),
-    ...(q.needId ? { needId: q.needId } : {}),
+    ...(q.needId ? { needId: q.needId === "none" ? null : q.needId } : {}),
     ...(q.kind ? { kind: q.kind } : {}),
     ...(q.source ? { source: q.source } : {}),
     ...(q.q
@@ -67,6 +69,15 @@ assets.get("/", can("media.view", "products.view", "content.view"), ah(async (re
     ...paged(rows.map((r) => ({ ...r, reactions: counts.get(r.id) ?? {} })), total, q),
     counts: Object.fromEntries(byStatus.map((g) => [g.status, g._count._all])),
   });
+}));
+
+/** What the Approvals filters offer: only products and needs that have an image or video. */
+assets.get("/filters", can("media.view", "products.view", "content.view"), ah(async (_req, res) => {
+  const [products, needs] = await Promise.all([
+    db.product.findMany({ where: { assets: { some: {} } }, select: { id: true, title: true }, orderBy: { title: "asc" } }),
+    db.need.findMany({ where: { assets: { some: {} } }, select: { id: true, label: true }, orderBy: { label: "asc" } }),
+  ]);
+  res.json({ products, needs });
 }));
 
 async function get(id: string) {
@@ -123,11 +134,26 @@ assets.post("/:id/approve", can("media.approve"), ah(async (req, res) => {
   res.json(await changed(a.id));
 }));
 
+/** Rejects an item with the reason. The portal then asks for a better prompt (improve-prompt). */
 assets.post("/:id/reject", can("media.approve"), ah(async (req, res) => {
   const { note } = reviewBody.parse(req.body ?? {});
+  if (!note) throw new HttpError(400, "Say what is wrong with it first");
   const a = await get(String(req.params.id));
   if (a.status !== "PENDING") throw new HttpError(409, `Cannot reject a ${a.status} asset`);
   await db.asset.update({ where: { id: a.id }, data: { status: "REJECTED", ...noteData(note) } });
+  res.json(await changed(a.id));
+}));
+
+/**
+ * Rewrites a rejected item's prompt from the reviewer's comment and saves it as its next prompt.
+ * Text only: no image or video is made. Separate from reject, so a failed rewrite never loses the review.
+ */
+assets.post("/:id/improve-prompt", can("media.approve"), improveLimiter, ah(async (req, res) => {
+  const a = await db.asset.findUnique({ where: { id: String(req.params.id) }, include: { product: true, need: true } });
+  if (!a) throw new HttpError(404, "Asset not found");
+  if (a.status !== "REJECTED") throw new HttpError(409, "Only a rejected item's prompt is improved from its comment");
+  if (!a.reviewNote.trim()) throw new HttpError(400, "Say what is wrong with it first");
+  await db.asset.update({ where: { id: a.id }, data: { nextPrompt: await improvePrompt(a) } });
   res.json(await changed(a.id));
 }));
 
@@ -147,10 +173,10 @@ assets.post("/:id/unpublish", can("media.approve"), ah(async (req, res) => {
   res.json(await changed(a.id));
 }));
 
-/** Edits the chat card title, the saved prompt (used by the next regenerate) and the review note. */
+/** Edits the chat card title, the prompt for the next version (at any status) and the review note. */
 assets.patch("/:id", can("media.edit"), ah(async (req, res) => {
   const b = z
-    .object({ title: z.string().trim().max(80), prompt: z.string().trim().min(3).max(4000), reviewNote: z.string().trim().max(1000) })
+    .object({ title: z.string().trim().max(80), nextPrompt: z.string().trim().max(4000), reviewNote: z.string().trim().max(1000) })
     .partial()
     .parse(req.body);
   const a = await get(String(req.params.id));

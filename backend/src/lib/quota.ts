@@ -36,6 +36,9 @@ export const generateLimiter = perMinute(num(process.env.GENERATE_PER_MINUTE, 10
 /** Upload requests per user per minute (UPLOADS_PER_MINUTE, default 40). */
 export const uploadLimiter = perMinute(num(process.env.UPLOADS_PER_MINUTE, 40), "uploads");
 
+/** Prompt rewrites per user per minute (text only, but still an AI call). */
+export const improveLimiter = perMinute(num(process.env.IMPROVE_PER_MINUTE, 20), "prompt rewrites");
+
 /** Only POSTs that start new work count; status checks and other reads pass through. */
 export const onlyStarts =
   (limiter: (req: Request, res: Response, next: NextFunction) => unknown, skip: RegExp) =>
