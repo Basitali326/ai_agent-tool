@@ -79,10 +79,10 @@ export default function Products() {
             {products.items.map((p) => (
               <div key={p.id} className={`card flex flex-col gap-3 p-3 ${openId === p.id ? "ring-2 ring-slate-900" : ""}`}>
                 <button onClick={() => { setOpenId(p.id === openId ? "" : p.id); window.scrollTo({ top: 0, behavior: "smooth" }); }} className="text-left" aria-expanded={openId === p.id}>
-                  <div className="aspect-square overflow-hidden rounded-lg bg-slate-100">
+                  <div className="h-64 overflow-hidden rounded-lg bg-slate-100">
                     {p.imageUrl && (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={p.imageUrl} alt={p.title} loading="lazy" className="h-full w-full object-cover" />
+                      <img src={p.imageUrl} alt={p.title} loading="lazy" className="h-full w-full object-contain" />
                     )}
                   </div>
                   <div className="mt-2 flex items-start justify-between gap-2">
