@@ -73,6 +73,7 @@ model Store {
   memories    ShopperMemory[]
   preOrders   PreOrder[]
   mediaFiles  MediaFile[]
+  mediaRequests MediaRequest[]
 }
 
 model Product {
@@ -90,6 +91,7 @@ model Product {
   assets    Asset[]
   questions ProductQuestion[]
   mediaFiles MediaFile[]
+  mediaRequests MediaRequest[]
 
   @@index([storeId])
 }
@@ -126,6 +128,7 @@ model Asset {
   createdById    String? // who asked for it (daily quota refunds)
   jobInput       Json? // queued generation settings: size, seconds, useProductImage
   lockedAt       DateTime? // when a worker took the queued job
+  previewAt      DateTime? // made for a shopper's request and passed the automatic check: shoppers see it, marked as an AI preview, before it is approved
 
   @@index([status])
   @@index([productId, status])
@@ -364,6 +367,28 @@ model Need {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   assets    Asset[]
+  mediaRequests MediaRequest[]
+}
+
+// Something a shopper asked Noor to see that has no approved image or video yet (lib/needMedia.ts).
+// One row per piece + need, or per piece + words when no need on the list matches.
+model MediaRequest {
+  id          String    @id @default(cuid())
+  storeId     String
+  key         String // productId|needId, or productId|words:...
+  productId   String
+  needId      String?
+  words       String    @default("") // the latest shopper's words, without phone numbers or emails
+  count       Int       @default(1)
+  dismissedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt // last asked
+  store       Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  need        Need?     @relation(fields: [needId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, key])
+  @@index([dismissedAt, count])
 }
 
 // Media Library: every file the portal stores (uploads, AI images and videos), like Shopify Files.

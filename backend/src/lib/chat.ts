@@ -8,7 +8,8 @@ import { openai } from "./openai.js";
 import { anthropic, Anthropic } from "./anthropic.js";
 import { confirmPreorder, loadMemory, memoryText, noorPersona, orderNumber, preorderCard, preparePreorder, remember, sentRequests, yesNote, type PreOrderCard } from "./noor.js";
 import { keywords, searchKnowledge } from "./knowledge.js";
-import { findNeed, madeFor } from "./needs.js";
+import { activeNeeds, madeFor, matchNeeds } from "./needs.js";
+import { noteMissing, otherPieces, pickMedia, pieceNamed, previewFor, savedDataNote, shopperGenerationOn } from "./needMedia.js";
 import { ApiError as GeminiError, createPartFromFunctionResponse, type Content, GoogleGenAI } from "@google/genai";
 
 /** Also used as the system prompt for fine-tuning, so the tuned model sees the same framing. */
@@ -16,7 +17,8 @@ export const BASE_SYSTEM = "You are Noor, a warm AI stylist and fitting assistan
 
 export type Card =
   | { type: "product"; id: string; title: string; handle: string; price: string | null; imageUrl: string | null }
-  | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string }
+  /** ai: an AI preview not approved yet (labelled in the chat); making: the widget waits for it. */
+  | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string; ai?: boolean; making?: boolean }
   /** What Noor did this turn, shown as small ticked lines above the reply. */
   | { type: "steps"; items: string[] }
   | PreOrderCard;
@@ -52,7 +54,7 @@ const TOOLS = [
   {
     name: "show_product_media",
     description:
-      "Show the shopper approved images or videos of a product. Call it when the shopper asks to see the piece, a feature (hidden zipper, magnets, snaps) or how it goes on (e.g. 'show me how to wear it seated'). Pass need when they ask about a feature: the saved photo/video for that need is shown, nothing new is made.",
+      "Show the shopper approved images or videos of a product. Call it when the shopper asks to see the piece, a feature (hidden zipper, magnets, snaps) or how it goes on (e.g. 'show me how to wear it seated'). Pass need when they ask about a feature or say what is hard for them: the saved photo/video for that need is shown. If nothing is saved, the result says so and the team is told.",
     schema: {
       type: "object" as const,
       properties: {
@@ -358,9 +360,10 @@ async function searchProducts(storeId: string, query: string, cards: Card[]) {
 
 /**
  * Approved media of a product. With a need (hidden zipper, velcro...) it shows the saved media made for that
- * need: Noor reuses what exists and never generates new media in the chat.
+ * need. When our data has nothing for it, the request is noted for the team (real shoppers only) and Noor
+ * makes an AI preview (SHOPPER_GENERATION=on) or can offer another piece that has it.
  */
-async function showMedia(storeId: string, productId: string, needText: string, cards: Card[], shown: Set<string>) {
+async function showMedia(storeId: string, productId: string, needText: string, cards: Card[], shown: Set<string>, fromShopper: boolean, visitorId?: string) {
   const product = await db.product.findFirst({ where: { id: productId, storeId, status: "ACTIVE" }, select: { id: true, title: true, handle: true, price: true, imageUrl: true } });
   if (!product) return "Unknown product id. Use the id of the piece you are talking about.";
   shown.add(product.id);
@@ -371,29 +374,52 @@ async function showMedia(storeId: string, productId: string, needText: string, c
   });
   const needsWithMedia = [...new Set(approved.map((a) => a.need?.label).filter(Boolean))];
   const push = (list: typeof approved) => {
-    for (const a of list) cards.push({ type: "media", kind: a.kind as "IMAGE" | "VIDEO", url: `/api/public/media/${a.id}`, productTitle: product.title });
-  };
-  const need = needText ? await findNeed(needText) : null;
-  if (need) {
-    // The main image and the main video of that need (main items come first in `approved`).
-    const forNeed = ["IMAGE", "VIDEO"].map((k) => approved.find((a) => a.needId === need.id && a.kind === k)).filter((a) => !!a);
-    if (forNeed.length) {
-      push(forNeed);
-      return `Shown the saved ${forNeed.map((a) => (a.kind === "VIDEO" ? "video" : "photo")).join(" and ")} of ${product.title} with the ${need.label}.`;
+    for (const a of list) {
+      const url = `/api/public/media/${a.id}`;
+      // Noor sometimes asks twice in one turn: show each item once.
+      if (cards.some((c) => c.type === "media" && c.url === url)) continue;
+      cards.push({ type: "media", kind: a.kind as "IMAGE" | "VIDEO", url, productTitle: product.title });
     }
+  };
+  const matches = needText ? matchNeeds(needText, await activeNeeds()) : [];
+  if (matches.length) {
+    // The best matching need that has media here: its main image and main video (main items come first in `approved`).
+    const hit = pickMedia(matches, approved, product.id);
+    if (hit) {
+      push(hit.items);
+      return `Shown the saved ${hit.items.map((a) => (a.kind === "VIDEO" ? "video" : "photo")).join(" and ")} of ${product.title} for: ${hit.need.label}.`;
+    }
+    const need = matches[0];
+    if (fromShopper) await noteMissing({ storeId, productId: product.id, need, words: needText });
+    const preview = fromShopper ? await previewFor({ storeId, productId: product.id, needId: need.id, visitorId }) : null;
+    if (preview) {
+      const url = `/api/public/media/${preview.id}`;
+      if (!cards.some((c) => c.type === "media" && c.url === url))
+        cards.push({ type: "media", kind: "IMAGE", url, productTitle: product.title, ai: true, ...(preview.making ? { making: true } : {}) });
+      return preview.making
+        ? `There is no saved photo of ${product.title} for: ${need.label}. An AI preview of it is being made now and appears in this chat by itself, usually within half a minute. Tell the shopper that in one short sentence, and that it is an AI preview, so the finished piece may look a little different. Don't say it is ready, and go on helping them.`
+        : `Shown an AI preview of ${product.title} for: ${need.label}. Say it is an AI preview, not a photo, so the finished piece may look a little different.`;
+    }
+    const others = await otherPieces(storeId, matches.map((n) => n.id), product.id);
+    const elsewhere = others.length
+      ? ` Other pieces have saved media for it: ${others.map((p) => `${p.title} (id: ${p.id}, made for: ${madeFor(p) ?? "not stated"})`).join("; ")}. You may offer one of them by name if it suits the wearer, and show it only if the shopper wants to see that piece. Never write an id to the shopper.`
+      : "";
     const other = needsWithMedia.length ? ` Saved media exists for: ${needsWithMedia.join(", ")}.` : "";
-    return `There is no approved photo or video of the ${need.label} on ${product.title} yet. Do not show other photos instead and do not promise to make one. Describe it in words, and offer it as a pre-order change if the piece doesn't have it.${other}`;
+    return `There is no approved photo or video of the ${need.label} on ${product.title} yet. Do not show other photos instead and do not promise to make one. Describe it in words, and offer it as a pre-order change if the piece doesn't have it.${elsewhere}${other}`;
   }
+  // They asked for something specific that no need on our list covers.
+  if (needText && fromShopper) await noteMissing({ storeId, productId: product.id, need: null, words: needText });
+  const unsure = needText ? ` Nothing saved is marked as "${needText}": don't say these photos show it.` : "";
   // Need media is only for its need: a general "show me the piece" never shows it.
   const general = approved.filter((a) => !a.needId).slice(0, 3);
   if (!general.length) {
     // Only the main photo: show that one piece, nothing else.
     cards.push({ type: "product", id: product.id, title: product.title, handle: product.handle, price: priceOrNull(product.price), imageUrl: product.imageUrl });
-    return `There are no extra photos or videos of ${product.title} yet. Its main photo is shown. Say: "I can only show the main product photo for now."`;
+    return `There are no extra photos or videos of ${product.title} yet. Its main photo is shown. Say: "I can only show the main product photo for now."${unsure}`;
   }
   push(general);
   const hint = needsWithMedia.length ? ` Feature media you can show with need: ${needsWithMedia.join(", ")}.` : "";
-  return `Shown ${general.length} photo(s)/video(s) of ${product.title}.${hint}`;
+  return `Shown ${general.length} photo(s)/video(s) of ${product.title}.${unsure}${hint}`;
 }
 
 const priceOrNull = (p: string | null) => (p && parseFloat(p) > 0 ? p : null);
@@ -434,9 +460,12 @@ export async function chat(opts: {
   const sent = await sentRequests(store.id, convo?.id, opts.visitorId);
   const media = product ? await featureMedia(store.id, [product.id]) : null;
 
+  // Read the request against our own media first. A failed lookup must not stop the chat.
+  const savedMedia = await savedDataNote(store.id, opts.message, product?.id ?? null).catch(() => null);
+
   const past: History = history.reverse().map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
   const system = [
-    noorPersona(store.name, bot.name || "Noor"),
+    noorPersona(store.name, bot.name || "Noor", opts.source === "WIDGET" && shopperGenerationOn()),
     "Only state facts from the product data, FAQ, store info or tool results. Never invent prices, sizes, stock or policies.",
     "If you don't know, say so and suggest contacting the store.",
     "When you recommend products, call search_products so the shopper sees product cards.",
@@ -462,6 +491,7 @@ export async function chat(opts: {
       ? "The shopper chose Arabic in the chat. Reply in Arabic (Modern Standard, warm and simple) unless they write in another language."
       : null,
     faq.length && `FAQ:\n${faq.map((f) => `Q: ${f.question}\nA: ${f.answer}`).join("\n")}`,
+    savedMedia,
     yesNote(opts.message, past),
   ]
     .filter(Boolean)
@@ -487,8 +517,20 @@ export async function chat(opts: {
         steps.push(ar ? `بحثت في المتجر عن "${q}"` : `Searched the shop for "${q}"`);
         return searchProducts(store.id, q, cards);
       }
-      case "show_product_media":
-        return showMedia(store.id, String(args.productId ?? ""), String(args.need ?? "").slice(0, 80), cards, shown);
+      case "show_product_media": {
+        const id = String(args.productId ?? "");
+        const need = String(args.need ?? "").slice(0, 80);
+        // A photo of a different piece is only shown once that piece has come up by name.
+        if (need && product && id !== product.id) {
+          const other = await db.product.findFirst({ where: { id, storeId: store.id, status: "ACTIVE" }, select: { title: true } });
+          const lastReply = past.filter((m) => m.role === "assistant").at(-1)?.content ?? "";
+          if (other && !pieceNamed(other.title, product.title, [opts.message, lastReply])) {
+            const here = await showMedia(store.id, product.id, need, cards, shown, opts.source === "WIDGET", opts.visitorId);
+            return `${other.title} was NOT shown: the shopper is asking about ${product.title}. ${here} To show ${other.title}, first ask if they would like to see it.`;
+          }
+        }
+        return showMedia(store.id, id, need, cards, shown, opts.source === "WIDGET", opts.visitorId);
+      }
       case "search_store_info": {
         const hits = await searchKnowledge(store.id, keywords(String(args.query ?? "")), 3);
         steps.push(ar ? "راجعت سياسات المتجر" : "Checked the store's policies");

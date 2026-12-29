@@ -85,6 +85,7 @@
       tagVideo: "How to wear video", tagImages: "Images", see: "See more",
       replyVideo: "Here's how to wear {p}. Tap to play.", replyImages: "Here are images of {p}. Tap to enlarge.",
       thisProduct: "this piece",
+      aiPreview: "AI preview", makingPreview: "Making your preview…", noPreview: "Sorry, I couldn't make a good enough preview this time. Our team has your request.",
       readAloud: "Read replies aloud", biggerText: "Bigger text", preorder: "Pre-order", draft: "Check and confirm",
       confirmed: "Confirmed", forWhom: "For", needs: "Needs", changes: "Made for them", size: "Size", deliver: "Deliver to",
       confirm: "Send request", change: "Change something", changeMsg: "I'd like to change something in the summary.",
@@ -103,6 +104,7 @@
       tagVideo: "فيديو طريقة الارتداء", tagImages: "الصور", see: "شاهد المزيد",
       replyVideo: "إليك طريقة ارتداء {p}. اضغط للتشغيل.", replyImages: "إليك صور {p}. اضغط للتكبير.",
       thisProduct: "هذه القطعة",
+      aiPreview: "معاينة بالذكاء الاصطناعي", makingPreview: "جارٍ تجهيز المعاينة…", noPreview: "عذراً، لم أتمكن من تجهيز معاينة جيدة هذه المرة. وصل طلبك إلى فريقنا.",
       readAloud: "قراءة الردود بصوت عالٍ", biggerText: "نص أكبر", preorder: "طلب مسبق", draft: "راجع وأكّد",
       confirmed: "تم التأكيد", forWhom: "لـ", needs: "الاحتياجات", changes: "مصمم خصيصاً", size: "المقاس", deliver: "التوصيل إلى",
       confirm: "إرسال الطلب", change: "تعديل شيء", changeMsg: "أريد تعديل شيء في الملخص.",
@@ -441,6 +443,8 @@
       ".card img,.card video{width:100%;height:100%;object-fit:cover;display:block}",
       ".card .pl{position:absolute;inset:0;display:grid;place-items:center}",
       ".card .pl span{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.92);color:var(--a);display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.2)}",
+      ".card .ai{position:absolute;inset-inline-start:8px;bottom:8px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;font-weight:600;line-height:1;padding:5px 8px;border-radius:99px}",
+      ".card .wait{display:grid;place-items:center}",
       ".card .cp{padding:8px 10px;font-size:13px;line-height:1.35}",
       ".card .cp small{display:block;opacity:.7}",
       ".tags{display:flex;gap:8px;overflow-x:auto;padding:10px 12px 0;background:var(--sf);border-top:1px solid rgba(0,0,0,.07)}",
@@ -654,8 +658,43 @@
     }, threadKey);
   }
 
-  function mediaRow(items) {
-    return el("div", { class: "row" }, items.map(function (m) {
+  /** An AI preview still being made: a waiting card that becomes the image, or a short apology. */
+  function waitingCard(m, live) {
+    var box = el("div", { class: "card", role: "status" }, [
+      el("div", { class: "th wait" }, [el("div", { class: "typing" }, [el("i"), el("i"), el("i")])]),
+      el("div", { class: "cp", dir: "auto", text: t("makingPreview") }),
+    ]);
+    var tries = 0;
+    function gone() {
+      var row = box.parentNode;
+      if (!row) return;
+      box.remove();
+      if (live) row.parentNode.insertBefore(el("div", { class: "msg a", role: "status", dir: "auto", text: t("noPreview") }), row);
+      if (!row.childNodes.length) row.remove();
+    }
+    function check() {
+      if (tries && !box.isConnected) return; // the shopper moved to another product
+      if (++tries > 45) return gone();
+      fetch(API + "/chat/" + KEY + "/preview/" + encodeURIComponent(m.id))
+        .then(function (r) { return r.ok ? r.json() : { state: r.status === 429 ? "making" : "none" }; })
+        .catch(function () { return { state: "making" }; })
+        .then(function (j) {
+          if (j.state === "making") return void setTimeout(check, 3000);
+          if (j.state !== "ready") return gone();
+          if (!box.parentNode) return;
+          box.parentNode.replaceChild(mediaCard(m), box);
+          if (live) { announce(t("aiPreview") + ": " + (m.title || "")); scrollDown(); }
+        });
+    }
+    setTimeout(check, live ? 3000 : 0);
+    return box;
+  }
+
+  function mediaRow(items, live) {
+    return el("div", { class: "row" }, items.map(function (m) { return m.making ? waitingCard(m, live) : mediaCard(m); }));
+  }
+
+  function mediaCard(m) {
       var src = mediaUrl(m.url);
       var th = el("div", { class: "th" });
       if (m.kind === "VIDEO") {
@@ -664,13 +703,13 @@
       } else {
         th.appendChild(el("img", { src: src, alt: "", loading: "lazy" }));
       }
+      if (m.ai) th.appendChild(el("span", { class: "ai", text: t("aiPreview") }));
       var label = m.title || d("mediaHeading") || "";
       return el("button", {
         class: "card", type: "button",
-        "aria-label": (m.kind === "VIDEO" ? t("play") + ": " : "") + label,
+        "aria-label": (m.kind === "VIDEO" ? t("play") + ": " : m.ai ? t("aiPreview") + ": " : "") + label,
         onclick: function () { openViewer(m); },
       }, [th, el("div", { class: "cp", dir: "auto", text: label })]);
-    }));
   }
 
   /** A stored image URL can go stale: fall back to the store's own current product photo, else hide it. */
@@ -807,10 +846,10 @@
       if (live) speak(m.text);
       var prods = cards.filter(function (c) { return c.type === "product"; });
       var media = cards.filter(function (c) { return c.type === "media"; }).map(function (c) {
-        return { id: (c.url.match(/media\/([^/?#]+)/) || [])[1], kind: c.kind, url: c.url, title: c.title || c.productTitle };
+        return { id: (c.url.match(/media\/([^/?#]+)/) || [])[1], kind: c.kind, url: c.url, title: c.title || c.productTitle, ai: c.ai, making: c.making };
       });
       if (prods.length) ui.thread.appendChild(productRow(prods));
-      if (media.length) ui.thread.appendChild(mediaRow(media));
+      if (media.length) ui.thread.appendChild(mediaRow(media, live));
       if (design.showFeedback && m.id) ui.thread.appendChild(feedbackRow(m.id));
     }
     if (key) pushLog(key, m, id);
@@ -823,7 +862,7 @@
   // ---------- viewer ----------
   function openViewer(m) {
     ui.viewing = m;
-    ui.vTitle.textContent = m.title || d("mediaHeading") || "";
+    ui.vTitle.textContent = (m.ai ? t("aiPreview") + ": " : "") + (m.title || d("mediaHeading") || "");
     ui.vw.setAttribute("aria-label", ui.vTitle.textContent);
     ui.vStage.textContent = "";
     var src = mediaUrl(m.url);

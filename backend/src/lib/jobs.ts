@@ -11,7 +11,8 @@ import { addAssetToLibrary } from "./library.js";
 import sharp from "sharp";
 import { fetchImage, generateImage, startVideo, videoStatus, type ImageSize, type ImageSource, type VideoShape } from "./mediaAi.js";
 import { readStored } from "./storage.js";
-import { giveBackQuota } from "./quota.js";
+import { giveBackQuota, SHOPPERS } from "./quota.js";
+import { checkPreview } from "./previewCheck.js";
 import { invalidate } from "./cache.js";
 
 export type JobInput = {
@@ -83,7 +84,7 @@ async function startImage(input: JobInput, productImageUrl: string | null): Prom
 
 async function runJob(id: string) {
   if (!(await claim(id))) return;
-  const a = await db.asset.findUnique({ where: { id }, include: { product: { select: { imageUrl: true } } } });
+  const a = await db.asset.findUnique({ where: { id }, include: { product: { select: { imageUrl: true, title: true } }, need: { select: { label: true } } } });
   if (!a) return;
   const input = (a.jobInput ?? { useProductImage: true }) as JobInput;
   try {
@@ -91,7 +92,15 @@ async function runJob(id: string) {
     if (a.kind === "IMAGE") {
       const png = await generateImage(a.prompt, input.size ?? "1024x1024", source);
       const filePath = await saveFile("images", `${a.id}.png`, png, "image/png");
-      const saved = await db.asset.update({ where: { id }, data: { status: "PENDING", filePath, lockedAt: null } });
+      // Made for a shopper who is waiting: checked against the product photo before it is shown.
+      const verdict = a.createdById === SHOPPERS && source ? await checkPreview({ product: source.data, made: png, title: a.product.title, need: a.need?.label ?? a.title }) : null;
+      const saved = await db.asset.update({
+        where: { id },
+        data: {
+          status: "PENDING", filePath, lockedAt: null,
+          ...(verdict && (verdict.ok ? { previewAt: new Date() } : { error: `Not shown to the shopper: ${verdict.reason}` })),
+        },
+      });
       await addAssetToLibrary(saved, { mimeType: "image/png", size: png.length, data: png });
     } else {
       const jobId = await startVideo({ prompt: a.prompt, seconds: input.seconds ?? 8, shape: input.shape ?? "720x1280", image: source });

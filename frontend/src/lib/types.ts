@@ -17,7 +17,7 @@ export type Asset = {
   product?: { title: string; handle?: string }; store?: { name: string }; reactions?: Reactions;
   needId?: string | null; keyword?: string | null; need?: { label: string } | null;
   /** The approved image / video Noor shows for its need. */
-  isMain?: boolean; reviewNote?: string;
+  isMain?: boolean; previewAt?: string | null; reviewNote?: string;
   /** Prompt for the next version (improved on reject, or edited by hand). Empty = same as `prompt`. */
   nextPrompt?: string;
   /** How it was made; `baseAssetId` is the image version it was edited from. */
@@ -31,7 +31,7 @@ export type FeedbackRow = {
 };
 export type ChatCard =
   | { type: "product"; id: string; title: string; handle: string; price: string | null; imageUrl: string | null }
-  | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string }
+  | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string; ai?: boolean; making?: boolean }
   | { type: "steps"; items: string[] }
   | PreOrderCard;
 export type PreOrderCard = {

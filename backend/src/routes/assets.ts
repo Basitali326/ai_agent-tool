@@ -168,7 +168,7 @@ assets.post("/:id/unpublish", can("media.approve"), ah(async (req, res) => {
   const a = await get(String(req.params.id));
   if (a.status !== "APPROVED") throw new HttpError(409, "Asset is not approved");
   if (a.shopifyMediaId) await unpublishMedia(a.storeId, a.shopifyMediaId);
-  await db.asset.update({ where: { id: a.id }, data: { status: "PENDING", shopifyMediaId: null, publishedAt: null, isMain: false } });
+  await db.asset.update({ where: { id: a.id }, data: { status: "PENDING", shopifyMediaId: null, publishedAt: null, isMain: false, previewAt: null } });
   await ensureMain(a.productId, a.needId, a.kind);
   res.json(await changed(a.id));
 }));

@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
 import { needsChanged } from "../lib/needs.js";
+import { openRequests } from "../lib/needMedia.js";
 import { can } from "../lib/permissions.js";
 
 export const needs = Router();
@@ -41,6 +42,16 @@ const withCounts = async () => {
     media: Object.fromEntries(counts.filter((c) => c.needId === n.id).map((c) => [c.status, c._count._all])),
   }));
 };
+
+/** What shoppers asked Noor to see that has no approved media yet. */
+needs.get("/requests", can("needs.view", "content.view", "media.view"), ah(async (_req, res) => res.json(await openRequests())));
+
+/** Hides a request from the list (the row stays, so its count is kept). */
+needs.post("/requests/:id/dismiss", can("needs.edit"), ah(async (req, res) => {
+  const r = await db.mediaRequest.updateMany({ where: { id: String(req.params.id) }, data: { dismissedAt: new Date() } });
+  if (!r.count) throw new HttpError(404, "Request not found");
+  res.json({ ok: true });
+}));
 
 needs.get("/", can("needs.view", "content.view", "media.view"), ah(async (_req, res) => res.json(await withCounts())));
 

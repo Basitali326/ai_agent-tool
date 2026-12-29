@@ -114,7 +114,7 @@ function Cards({ cards, shopDomain }: { cards: ChatCard[]; shopDomain?: string }
             ) : (
               <img src={c.url} alt={c.productTitle} loading="lazy" className="h-28 w-full object-cover" />
             )}
-            <div className="p-2">{c.productTitle}</div>
+            <div className="p-2">{c.productTitle}{c.ai && <span className="block text-slate-500">AI preview</span>}</div>
           </div>
         ),
       )}

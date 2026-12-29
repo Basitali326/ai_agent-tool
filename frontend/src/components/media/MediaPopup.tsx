@@ -119,7 +119,7 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
                   <textarea id="mp-note" rows={2} className="input text-sm" maxLength={1000} placeholder="What is good or wrong with it" readOnly={!canEdit && !canApprove} value={note} onChange={(e) => setNote(e.target.value)} />
                 </div>
                 <p className="break-words text-xs text-slate-500">
-                  {a.isMain && "★ Main · "}{ai ? `AI · ${a.model}` : "Uploaded"} · {new Date(a.createdAt).toLocaleString()}
+                  {a.isMain && "★ Main · "}{ai ? `AI · ${a.model}` : "Uploaded"}{a.previewAt && a.status === "PENDING" && " · Shoppers see it now as an AI preview"} · {new Date(a.createdAt).toLocaleString()}
                   {a.keyword && <code className="block text-[11px]">{a.keyword}</code>}
                 </p>
                 <div className="flex flex-wrap gap-2">

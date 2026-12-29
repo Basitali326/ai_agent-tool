@@ -3,7 +3,7 @@
 // (product handle + need code + kind + number) that is never reused, and one approved item
 // per product + need + kind is the "main" one that Noor shows.
 // Strict rules against paying twice: while an item for a product + need + kind is queued or
-// being made, another one cannot start, and Noor never generates media.
+// being made, another one cannot start. Noor shows what is saved (lib/needMedia.ts).
 import { Prisma } from "@prisma/client";
 import { db } from "./db.js";
 import { HttpError } from "./http.js";
@@ -142,22 +142,27 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** True when `term` appears in `text` as whole words (works for Arabic too). */
 const hasWords = (text: string, term: string) => new RegExp(`(^|[^\\p{L}\\p{N}])${escape(term)}($|[^\\p{L}\\p{N}])`, "u").test(text);
 
+type Matchable = { label: string; labelAr: string; keywords: string };
+
 /**
- * Matches a shopper's words to a need by its keywords, label and ID (English or Arabic).
+ * Needs a shopper's words match, best first, by keywords, label and Arabic label (English or Arabic).
  * An exact keyword wins; then the longest keyword found in the text; then the shortest label containing the text.
+ * When words were found in the text, needs that only contain the text are left out. `inText`: only the former.
  */
-export async function findNeed(text: string) {
+export function matchNeeds<N extends Matchable>(text: string, needs: N[], inText = false): N[] {
   const t = text.toLowerCase().replace(/\s+/g, " ").trim();
-  if (t.length < 2) return null;
-  const needs = await activeNeeds();
-  let best: { need: (typeof needs)[number]; score: number } | null = null;
-  for (const n of needs) {
-    const terms = [n.label, n.labelAr, ...n.keywords.split(",")].map((k) => k.trim().toLowerCase()).filter((k) => k.length > 1);
-    const score = Math.max(
-      0,
-      ...terms.map((k) => (t === k ? 1000 : hasWords(t, k) ? 100 + k.length : t.length >= 4 && hasWords(k, t) ? (10 * t.length) / k.length : 0)),
-    );
-    if (score && (!best || score > best.score)) best = { need: n, score };
-  }
-  return best?.need ?? null;
+  if (t.length < 2) return [];
+  const scored = needs
+    .map((need) => {
+      const terms = [need.label, need.labelAr, ...need.keywords.split(",")].map((k) => k.trim().toLowerCase()).filter((k) => k.length > 1);
+      const score = Math.max(
+        0,
+        ...terms.map((k) => (t === k ? 1000 : hasWords(t, k) ? 100 + k.length : !inText && t.length >= 4 && hasWords(k, t) ? (10 * t.length) / k.length : 0)),
+      );
+      return { need, score };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score);
+  const found = scored.filter((x) => x.score >= 100);
+  return (found.length ? found : scored.slice(0, 1)).map((x) => x.need);
 }

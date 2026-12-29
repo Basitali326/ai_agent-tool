@@ -64,6 +64,35 @@ export async function takeQuota(userId: string | undefined, action: QuotaAction)
   }
 }
 
+/** Counter name for images started by shopper requests in the chat (not a portal user). */
+export const SHOPPERS = "shoppers";
+
+/** Caps on images made for shoppers: each shopper per day, and all shoppers together per day and month. */
+const SHOPPER_CAPS = {
+  each: num(process.env.SHOPPER_IMAGES_EACH, 2),
+  day: num(process.env.SHOPPER_IMAGES_PER_DAY, 10),
+  month: num(process.env.SHOPPER_IMAGES_PER_MONTH, 100),
+};
+
+/** Takes one image from the shopper's and the shared quota (Dubai time). False when a cap is reached. */
+export async function takeShopperQuota(visitorId: string) {
+  const day = today();
+  const add = (userId: string) => {
+    const key = { userId, day, action: "IMAGE" };
+    return db.usage.upsert({ where: { userId_day_action: key }, create: { ...key, count: 1 }, update: { count: { increment: 1 } } });
+  };
+  const visitor = `visitor:${visitorId}`;
+  if ((await add(visitor)).count > SHOPPER_CAPS.each) {
+    await giveBackQuota(visitor, "IMAGE");
+    return false;
+  }
+  const all = await add(SHOPPERS);
+  const month = await db.usage.aggregate({ where: { userId: SHOPPERS, action: "IMAGE", day: { startsWith: day.slice(0, 7) } }, _sum: { count: true } });
+  if (all.count <= SHOPPER_CAPS.day && (month._sum.count ?? 0) <= SHOPPER_CAPS.month) return true;
+  await Promise.all([giveBackQuota(SHOPPERS, "IMAGE"), giveBackQuota(visitor, "IMAGE")]);
+  return false;
+}
+
 /** Returns a unit taken by takeQuota (the work failed before it cost anything). */
 export async function giveBackQuota(userId: string | null | undefined, action: QuotaAction) {
   if (!userId) return;
