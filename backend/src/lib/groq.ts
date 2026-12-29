@@ -1,4 +1,4 @@
-// Speech-to-text for the storefront widget's voice input (Groq-hosted Whisper, free tier).
+// Speech-to-text with Groq-hosted Whisper, used only when VOICE_PROVIDER=groq (see voice.ts).
 import Groq, { toFile } from "groq-sdk";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
@@ -25,7 +25,7 @@ function langCode(l: unknown): string {
 
 /** Transcribes a short clip. Detects Arabic or English; anything else is retried as the shopper's UI language,
  *  because short Gulf Arabic clips are sometimes misheard as Urdu or Persian. */
-export async function transcribe(audio: Buffer, mime: string, uiLang: "en" | "ar") {
+export async function transcribeGroq(audio: Buffer, mime: string, uiLang: "en" | "ar") {
   const ext = audioExt(mime);
   if (!ext) throw new HttpError(415, "Unsupported audio format");
   const run = async (language?: "en" | "ar") => {

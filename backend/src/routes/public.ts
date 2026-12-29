@@ -10,7 +10,8 @@ import { sendStored } from "../lib/files.js";
 import { chat } from "../lib/chat.js";
 import { readDesign } from "../lib/design.js";
 import { env } from "../lib/env.js";
-import { audioExt, transcribe } from "../lib/groq.js";
+import { audioExt } from "../lib/groq.js";
+import { transcribe, voiceReady } from "../lib/voice.js";
 import { confirmPreorder, createWebPreorder, NOOR_NAME, NOOR_NAME_AR, orderNumber, preorderCard } from "../lib/noor.js";
 
 export const publicApi = Router();
@@ -84,7 +85,7 @@ publicApi.get("/chat/:key/config", withBot, (_req, res) => {
     design.nameAr ||= NOOR_NAME_AR;
     design.greetingAr ||= "أهلاً، أنا نور، مصممتك الخاصة. لمن نختار اليوم؟";
   }
-  res.json({ name: bot.name, greeting: bot.greeting, color: bot.color, design, voice: !!env.groqKey });
+  res.json({ name: bot.name, greeting: bot.greeting, color: bot.color, design, voice: voiceReady() });
 });
 
 /** What the chat shows for the product page the shopper is on: pre-questions and approved media.
