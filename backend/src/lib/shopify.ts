@@ -4,7 +4,6 @@ import { db } from "./db.js";
 import { decrypt, encrypt } from "./crypto.js";
 import { env } from "./env.js";
 import { HttpError } from "./http.js";
-import { readUpload } from "./files.js";
 
 type Creds = { shopDomain: string; token: string };
 
@@ -126,60 +125,7 @@ export async function syncProducts(storeId: string) {
 
 type UserErrors = { field?: string[]; message: string }[];
 
-/** Uploads a local image/video to Shopify and attaches it to the product. Returns the media id. */
-export async function publishMedia(opts: {
-  storeId: string;
-  productId: string;
-  kind: "IMAGE" | "VIDEO";
-  filePath: string;
-  alt: string;
-}) {
-  const c = await storeCreds(opts.storeId);
-  const isVideo = opts.kind === "VIDEO";
-  const filename = opts.filePath.split("/").pop()!.split("?")[0];
-  const mimeType = isVideo ? "video/mp4" : "image/png";
-  const bytes = await readUpload(opts.filePath);
-  const fileSize = bytes.length;
-
-  const staged = await gql<{
-    stagedUploadsCreate: {
-      stagedTargets: { url: string; resourceUrl: string; parameters: { name: string; value: string }[] }[];
-      userErrors: UserErrors;
-    };
-  }>(
-    c,
-    `mutation($input: [StagedUploadInput!]!) { stagedUploadsCreate(input: $input) {
-      stagedTargets { url resourceUrl parameters { name value } } userErrors { field message } } }`,
-    { input: [{ resource: opts.kind, filename, mimeType, httpMethod: "POST", fileSize: String(fileSize) }] },
-  );
-  const target = staged.stagedUploadsCreate.stagedTargets[0];
-  if (!target) throw new HttpError(502, staged.stagedUploadsCreate.userErrors.map((e) => e.message).join("; ") || "Staged upload failed");
-
-  const form = new FormData();
-  for (const p of target.parameters) form.append(p.name, p.value);
-  form.append("file", new Blob([bytes], { type: mimeType }), filename);
-  const up = await fetch(target.url, { method: "POST", body: form });
-  if (!up.ok) throw new HttpError(502, `Upload to Shopify storage failed (${up.status})`);
-
-  const res = await gql<{
-    productUpdate: { product: { media: { nodes: { id: string }[] } } | null; userErrors: UserErrors };
-  }>(
-    c,
-    `mutation($product: ProductUpdateInput!, $media: [CreateMediaInput!]) {
-      productUpdate(product: $product, media: $media) {
-        product { media(first: 250) { nodes { id } } } userErrors { field message } } }`,
-    {
-      product: { id: opts.productId },
-      media: [{ originalSource: target.resourceUrl, mediaContentType: opts.kind, alt: opts.alt.slice(0, 500) }],
-    },
-  );
-  const errs = res.productUpdate.userErrors;
-  // The new media is appended last. (media(last: N) without a cursor is rejected by newer API versions.)
-  const mediaId = res.productUpdate.product?.media.nodes.at(-1)?.id;
-  if (errs.length || !mediaId) throw new HttpError(502, errs.map((e) => e.message).join("; ") || "Attaching media failed");
-  return mediaId;
-}
-
+/** Deletes a media file from Shopify, which takes it off its product. */
 export async function unpublishMedia(storeId: string, mediaId: string) {
   const c = await storeCreds(storeId);
   const res = await gql<{ fileDelete: { userErrors: UserErrors } }>(
