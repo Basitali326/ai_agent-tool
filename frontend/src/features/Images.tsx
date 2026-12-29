@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/useAuth";
 import type { Asset, Product } from "@/lib/types";
@@ -14,7 +15,7 @@ export default function Images() {
   const can = useCan();
   const canUpload = can("media.upload");
   const canGenerate = can("media.generate");
-  const [picked, setTab] = useState<"upload" | "ai">("upload");
+  const [picked, setTab] = useState<"upload" | "ai">(useSearchParams().get("tab") === "ai" ? "ai" : "upload"); // ?tab=ai from the Content page
   // Only the ways of adding media this role has.
   const tab = canUpload && canGenerate ? picked : canUpload ? "upload" : "ai";
   const [prompt, setPrompt] = useState("");

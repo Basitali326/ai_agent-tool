@@ -75,7 +75,10 @@ export type Need = {
   sortOrder: number; active: boolean; media?: Partial<Record<string, number>>;
 };
 export type MediaCounts = Partial<Record<"APPROVED" | "PENDING" | "QUEUED" | "GENERATING" | "REJECTED" | "FAILED", number>>;
-export type ContentProduct = Product & { media: MediaCounts };
+/** `needsLive`: needs with an approved main image or video. */
+export type ContentProduct = Product & { media: MediaCounts; needsLive: number };
+export type ContentShow = "all" | "needs" | "waiting" | "approved";
+export type ContentProducts = Paged<ContentProduct> & { counts: Record<ContentShow, number>; needsTotal: number };
 /** A need on a product page with all of its images and videos, main first. */
 export type NeedMedia = Need & { images: Asset[]; videos: Asset[]; prompts: Record<"IMAGE" | "VIDEO", string> };
 export type ContentDetail = {
