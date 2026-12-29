@@ -20,6 +20,8 @@ export const designSchema = z.object({
   logoUrl: z.union([z.literal(""), z.string().trim().url().max(500).regex(/^https:\/\//)]).default(""),
   /** Only show the widget on product pages. */
   productPagesOnly: z.boolean().default(false),
+  /** Open the chat by itself, once, on a shopper's first visit. */
+  autoOpen: z.boolean().default(true),
   subtitle: z.string().trim().max(60).default("Replies in seconds"),
   placeholder: z.string().trim().max(60).default("Ask about fit, fabric or sizing"),
   /** Arabic toggle and Arabic copy. */

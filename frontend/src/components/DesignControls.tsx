@@ -90,6 +90,7 @@ export default function DesignControls({ d, set }: { d: Design; set: Set }) {
         </div>
         <Text id="d-logo" label="Logo image URL (square, https)" value={d.logoUrl ?? ""} max={500} onChange={(v) => set("logoUrl", v)} />
         <Toggle label="Only on product pages" hint="Hide the chat on the home page, collections and cart." checked={d.productPagesOnly} onChange={(v) => set("productPagesOnly", v)} />
+        <Toggle label="Open by itself on the first visit" hint="Once per customer, a few seconds after they arrive and after the newsletter popup is closed." checked={d.autoOpen ?? true} onChange={(v) => set("autoOpen", v)} />
       </fieldset>
 
       <fieldset className="space-y-4">
