@@ -1,6 +1,6 @@
 "use client";
-// The review popup for one item: watch the video (or see the image full size), edit the title
-// and prompt, regenerate, write a review note, then approve or reject. Loaded only when opened.
+// The review popup for one item: the image (or video), the prompt it was made with, and approve or
+// reject. Everything else (chat title, review note, file, delete) is under "More options".
 import { useEffect, useRef, useState } from "react";
 import type { Asset } from "@/lib/types";
 import { fileUrl, isMaking, noun, type AssetActions } from "@/lib/media";
@@ -11,7 +11,7 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
   const ref = useRef<HTMLDialogElement>(null);
   const [a, setA] = useState(asset);
   const [title, setTitle] = useState(asset.title);
-  const [prompt, setPrompt] = useState(asset.prompt);
+  const [prompt, setPrompt] = useState(asset.source === "AI" ? asset.prompt : "");
   const [note, setNote] = useState(asset.reviewNote ?? "");
 
   useEffect(() => {
@@ -24,12 +24,14 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
   const canEdit = can("media.edit");
   const canApprove = can("media.approve");
   const busy = act.busy === a.id;
-  const edited = title !== a.title || prompt !== a.prompt || note !== (a.reviewNote ?? "");
   const ai = a.source === "AI";
+  // An upload's saved prompt is only its title or file name, so it is neither shown nor saved here.
+  const promptEdited = ai && prompt !== a.prompt;
+  const edited = title !== a.title || promptEdited || note !== (a.reviewNote ?? "");
   // Images (AI or uploaded) are edited into a new version; videos are made again from the prompt.
   const canRemake = can("media.generate") && (a.kind === "IMAGE" ? !!a.filePath : ai);
   const keep = (out: Asset | null) => out && setA((cur) => ({ ...cur, ...out }));
-  const saveEdits = async () => keep(await act.save(a, { title, prompt, reviewNote: note }));
+  const saveEdits = async () => keep(await act.save(a, { title, reviewNote: note, ...(promptEdited && { prompt }) }));
 
   return (
     <dialog
@@ -45,7 +47,7 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
           ) : a.kind === "VIDEO" ? (
             <video key={a.id} src={fileUrl(a)} controls autoPlay playsInline className="max-h-[92vh] w-full" />
           ) : (
-            <img src={fileUrl(a)} alt={a.title || a.prompt} className="max-h-[92vh] w-full object-contain" />
+            <img src={fileUrl(a)} alt={a.title || a.need?.label || a.product?.title || ""} className="max-h-[92vh] w-full object-contain" />
           )}
         </div>
 
@@ -55,34 +57,66 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
               <h2 id="media-popup-title" className="truncate text-base font-semibold">
                 {a.need?.label ?? a.product?.title ?? `Untitled ${noun(a)}`}
               </h2>
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge s={a.status} />
-                {a.isMain && <span className="rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-white">★ Main</span>}
-                <span className="text-xs text-slate-500">{a.source === "AI" ? `AI · ${a.model}` : "Uploaded"} · {new Date(a.createdAt).toLocaleString()}</span>
-              </div>
-              {a.keyword && <code className="block truncate text-[11px] text-slate-500">{a.keyword}</code>}
+              <StatusBadge s={a.status} />
             </div>
             <button className="btn-ghost px-2.5 py-1" aria-label="Close" onClick={() => ref.current?.close()}>✕</button>
           </div>
 
           <div className="flex-1 space-y-4 p-4">
-            <div>
-              <label htmlFor="mp-title" className="label">Title shown in the chat</label>
-              <input id="mp-title" className="input" maxLength={80} readOnly={!canEdit} value={title} onChange={(e) => setTitle(e.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="mp-prompt" className="label">{ai ? "Prompt" : "Prompt for a new version"}</label>
-              <textarea id="mp-prompt" rows={6} className="input text-sm" maxLength={4000} readOnly={!canEdit && !canRemake} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-              {canRemake && (
-                <button className="btn-ghost mt-2 w-full" disabled={busy || prompt.trim().length < 3} onClick={() => act.regenerate(a, prompt.trim())}>
-                  ↻ Make a new version{prompt !== a.prompt ? " with this prompt" : ""}
-                </button>
-              )}
-            </div>
-            <div>
-              <label htmlFor="mp-note" className="label">Review note</label>
-              <textarea id="mp-note" rows={2} className="input text-sm" maxLength={1000} placeholder="What is good or wrong with it" readOnly={!canEdit && !canApprove} value={note} onChange={(e) => setNote(e.target.value)} />
-            </div>
+            {ai || canRemake ? (
+              <div>
+                <label htmlFor="mp-prompt" className="label">{ai ? "Prompt" : "Prompt for a new version"}</label>
+                {!ai && <p className="mb-2 text-xs text-slate-500">This {noun(a)} was uploaded, so it has no prompt.</p>}
+                <textarea
+                  id="mp-prompt"
+                  rows={8}
+                  className="input text-sm"
+                  maxLength={4000}
+                  placeholder={ai ? undefined : "Write what to change"}
+                  readOnly={!canEdit && !canRemake}
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                />
+                {canRemake && (
+                  <button className="btn-ghost mt-2 w-full" disabled={busy || prompt.trim().length < 3} onClick={() => act.regenerate(a, prompt.trim())}>
+                    ↻ Make a new version{promptEdited ? " with this prompt" : ""}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">This {noun(a)} was uploaded, so it has no prompt.</p>
+            )}
+            <details className="border-t border-slate-100 pt-3">
+              <summary className="cursor-pointer text-sm font-medium text-slate-600">More options</summary>
+              <div className="mt-3 space-y-4">
+                <div>
+                  <label htmlFor="mp-title" className="label">Title shown in the chat</label>
+                  <input id="mp-title" className="input" maxLength={80} readOnly={!canEdit} value={title} onChange={(e) => setTitle(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="mp-note" className="label">Review note</label>
+                  <textarea id="mp-note" rows={2} className="input text-sm" maxLength={1000} placeholder="What is good or wrong with it" readOnly={!canEdit && !canApprove} value={note} onChange={(e) => setNote(e.target.value)} />
+                </div>
+                <p className="break-words text-xs text-slate-500">
+                  {a.isMain && "★ Main · "}{ai ? `AI · ${a.model}` : "Uploaded"} · {new Date(a.createdAt).toLocaleString()}
+                  {a.keyword && <code className="block text-[11px]">{a.keyword}</code>}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {a.filePath && <a className="btn-ghost" href={fileUrl(a)} target="_blank" rel="noreferrer">Open file</a>}
+                  {can("media.delete") && !isMaking(a) && !a.shopifyMediaId && (
+                    <button
+                      className="btn-ghost text-red-700"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (await act.remove(a)) ref.current?.close();
+                      }}
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </div>
+            </details>
             {a.error && !isMaking(a) && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700">{a.error}</p>}
             {act.message.text && (
               <p role={act.message.ok ? "status" : "alert"} className={`rounded-lg p-2 text-xs ${act.message.ok ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>
@@ -91,7 +125,7 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
             )}
           </div>
 
-          <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-slate-100 bg-white p-4">
+          <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-slate-100 bg-white p-4 empty:hidden">
             {canApprove && (a.status === "PENDING" || a.status === "REJECTED") && (
               <button className="btn-primary flex-1" disabled={busy} onClick={async () => keep(await act.approve(a, note))}>
                 {a.status === "REJECTED" ? "Approve anyway" : "Approve"}
@@ -107,18 +141,6 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
               <button className="btn-ghost" disabled={busy} onClick={async () => keep(await act.unpublish(a))}>Unpublish</button>
             )}
             {edited && canEdit && <button className="btn-ghost" disabled={busy} onClick={saveEdits}>Save changes</button>}
-            {can("media.delete") && !isMaking(a) && !a.shopifyMediaId && (
-              <button
-                className="btn-ghost text-red-700"
-                disabled={busy}
-                onClick={async () => {
-                  if (await act.remove(a)) ref.current?.close();
-                }}
-              >
-                Delete
-              </button>
-            )}
-            {a.filePath && <a className="btn-ghost" href={fileUrl(a)} target="_blank" rel="noreferrer">Open file</a>}
           </div>
         </div>
       </div>

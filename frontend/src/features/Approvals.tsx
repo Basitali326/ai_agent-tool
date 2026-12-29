@@ -38,11 +38,15 @@ export default function Approvals() {
   const reload = useCallback(() => qc.invalidateQueries({ queryKey: ["assets"] }), [qc]);
   const act = useAssetActions(reload);
   const progress = useMakingPoll(data?.items ?? [], reload);
+  const open = (id: string) => {
+    act.clearMessage(); // the last item's result does not belong in this item's popup
+    setOpenId(id);
+  };
   const opened = openId ? data?.items.find((a) => a.id === openId) : null;
 
   return (
     <>
-      <PageHeader title="Approvals" sub="Click an item to watch it, edit its prompt, regenerate, add a note and approve or reject. Need media shows only for its need.">
+      <PageHeader title="Approvals" sub="Click an item to see its prompt and the result, then approve or reject it.">
         <select aria-label="Type" className="input w-40" value={kind} onChange={(e) => { setKind(e.target.value); setPage(1); }}>
           <option value="">Images and videos</option>
           <option value="VIDEO">Videos</option>
@@ -64,14 +68,14 @@ export default function Approvals() {
           <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
             {data.items.map((a) => (
               <li key={a.id} className="card space-y-1.5 p-2.5">
-                <MediaCard a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => setOpenId(x.id)} className="w-full">
+                <MediaCard a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => open(x.id)} className="w-full">
                   {canApprove && a.status === "PENDING" && (
                     <>
                       <CardButton disabled={!!act.busy} onClick={() => act.approve(a)}>Approve</CardButton>
                       <CardButton disabled={!!act.busy} onClick={() => act.reject(a)}>Reject</CardButton>
                     </>
                   )}
-                  <CardButton onClick={() => setOpenId(a.id)}>Open</CardButton>
+                  <CardButton onClick={() => open(a.id)}>Open</CardButton>
                 </MediaCard>
                 <p className="truncate text-xs font-medium text-slate-800" title={a.product?.title}>{a.product?.title}</p>
                 <p className="truncate text-xs text-slate-500">{a.need ? `Need: ${a.need.label}` : "Product gallery"}</p>
