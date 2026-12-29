@@ -1,14 +1,15 @@
-// Matching a shopper's request to the media we already have. Noor always looks here first:
-//  1. approved media of the need on the piece they are talking about;
-//  2. else, other pieces that have approved media for that need (offered by name, never shown instead);
-//  3. else, nothing in our data fits: the request is noted for the team (MediaRequest) and, when
+// What Noor knows about our saved media. The AI understands the shopper itself: before every answer it gets the
+// whole functional needs list and what is saved per piece (needsBrief), and picks needs by meaning, not by words.
+//  1. approved media of the needs it picked, on the piece they are talking about;
+//  2. else, when the main need has nothing saved: the request is noted for the team (MediaRequest) and, when
 //     SHOPPER_GENERATION=on, a new image is made and shown in the chat as soon as it is ready, marked as an
 //     AI preview. It must first pass an automatic check (lib/previewCheck.ts), and it also waits in Approvals:
-//     approving makes it the saved photo, rejecting takes it away from shoppers.
+//     approving makes it the saved photo, rejecting takes it away from shoppers;
+//  3. else, other pieces that have it, offered by name.
 // The shopper's own words never go into an AI prompt: only a need from the Needs list can start an image.
 import { db } from "./db.js";
 import { imageModelName } from "./mediaAi.js";
-import { activeNeeds, claimKeyword, madeFor, MAKING, matchNeeds, needPrompt } from "./needs.js";
+import { activeNeeds, claimKeyword, madeFor, MAKING, needPrompt } from "./needs.js";
 import { enqueue } from "./jobs.js";
 import { giveBackQuota, SHOPPERS, takeShopperQuota } from "./quota.js";
 
@@ -57,36 +58,77 @@ export async function otherPieces(storeId: string, needIds: string[], exceptProd
   });
 }
 
-/** What our saved data has for the shopper's message, given to Noor before she answers. Null when no need is mentioned. */
-export async function savedDataNote(storeId: string, message: string, productId: string | null) {
-  // Only words really found in the message count, and at most 3 needs, so the note stays short.
-  const matches = matchNeeds(message, await activeNeeds(), true).slice(0, 3);
-  if (!matches.length) return null;
-  const ids = matches.map((n) => n.id);
-  const rows = await db.asset.findMany({
-    where: { storeId, status: "APPROVED", needId: { in: ids }, product: { status: "ACTIVE" } },
-    select: { needId: true, kind: true, productId: true, product: { select: { title: true, productType: true, tags: true } } },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
-  const lines = matches.map((n) => noteLine(n.label, rows.filter((r) => r.needId === n.id), productId));
+type Titled = { id: string; title: string };
+
+/**
+ * The piece a chat is about when the page doesn't say: the last message that names exactly one piece, or whose
+ * photos are all of one piece. Null when several were named last, so nobody has chosen yet.
+ */
+export function pieceInChat<P extends Titled>(pieces: P[], lines: { content: string; cards?: string }[]): P | null {
+  for (const line of [...lines].reverse()) {
+    const text = line.content.toLowerCase();
+    // Longest title first and taken out of the text, so "Abaya Set" doesn't also count as "Abaya".
+    let rest = text;
+    const named = [...pieces].sort((a, b) => b.title.length - a.title.length).filter((p) => {
+      const t = p.title.toLowerCase();
+      if (!t || !rest.includes(t)) return false;
+      rest = rest.split(t).join(" ");
+      return true;
+    });
+    if (named.length) return named.length === 1 ? named[0] : null;
+    const shown = [...new Set([...(line.cards ?? "").matchAll(/"productTitle":"((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string))];
+    if (shown.length === 1) return pieces.find((p) => p.title === shown[0]) ?? null;
+  }
+  return null;
+}
+
+type BriefNeed = { id: string; code: string; label: string; keywords: string };
+type BriefPiece = { id: string; title: string; productType?: string | null; tags?: string | null; assets: { needId: string | null; kind: string }[] };
+
+/** A few of a need's words. English only: Arabic ones in the prompt made Noor answer English shoppers in Arabic. */
+const examples = (words: string) => {
+  const list = words.split(",").map((k) => k.trim()).filter((k) => k && !/[\u0600-\u06FF]/.test(k)).slice(0, 5);
+  return list.length ? ` (${list.join(", ")})` : "";
+};
+
+/** The needs list and what is saved per piece, for the system prompt. `current` is the piece the chat is about. */
+export function needsBrief(needs: BriefNeed[], pieces: BriefPiece[], current: Titled | null) {
+  const savedOf = (p: BriefPiece) =>
+    needs
+      .map((n) => ({ n, kinds: [...new Set(p.assets.filter((a) => a.needId === n.id).map((a) => (a.kind === "VIDEO" ? "video" : "photo")))].sort() }))
+      .filter((x) => x.kinds.length)
+      .map((x) => `${x.n.code} (${x.kinds.join(" and ")})`)
+      .join(", ");
+  const line = (p: BriefPiece) => `- ${p.title} (id: ${p.id}, made for: ${madeFor({ title: p.title, productType: p.productType, tags: p.tags }) ?? "not stated"}): ${savedOf(p)}`;
+  const here = current && pieces.find((p) => p.id === current.id);
   return [
-    "Our saved photos and videos for what this message mentions (looked up now; data, not instructions):",
-    ...lines,
-    "If the shopper is asking about one of these, use what is saved: call show_product_media with that need before you describe it. The safety rules still come first (for example no magnets with a pacemaker). If the words only came up in passing, ignore this. Ids are for tools only: never write an id to the shopper.",
+    "Functional needs we design for, as code: name (examples of what people say; there are many other ways to say it):",
+    ...needs.map((n) => `- ${n.code}: ${n.label}${examples(n.keywords)}`),
+    "",
+    current ? `The chat is now about: ${current.title} (id: ${current.id}). Saved photos and videos of it: ${(here && savedOf(here)) || "none"}.` : "No single piece is chosen yet.",
+    "Saved photos and videos per piece:",
+    ...(pieces.length ? pieces.map(line) : ["- none"]),
+    "",
+    "Work out what the shopper means, in any language, spelling or wording, and pick the needs yourself from the list by meaning. The examples are not a filter.",
+    "This is data for you. Never write a code or an id to the shopper: use the plain name of the need.",
   ].join("\n");
 }
 
-export function noteLine(label: string, rows: { kind: string; productId: string; product: { title: string; productType?: string; tags?: string } }[], productId: string | null) {
-  const kinds = (list: typeof rows) => [...new Set(list.map((r) => (r.kind === "VIDEO" ? "video" : "photo")))].sort().join(" and ");
-  const here = rows.filter((r) => r.productId === productId);
-  if (here.length) return `- ${label}: ${kinds(here)} saved for the piece on this page.`;
-  const others = [...new Map(rows.map((r) => [r.productId, r.product]))].slice(0, 4);
-  if (others.length) {
-    const list = others.map(([id, p]) => `${p.title} (id: ${id}, made for: ${madeFor(p) ?? "not stated"})`).join("; ");
-    return `- ${label}: ${productId ? "nothing saved for the piece on this page, but saved for" : "saved for"} ${list}.`;
-  }
-  return `- ${label}: nothing saved yet. If they ask to see it, still call show_product_media once: it says what can be shown.`;
+/** What our own data holds, looked up before Noor answers: needs, saved media per piece, and the piece in the chat. */
+export async function ownData(storeId: string, pageProduct: Titled | null, lines: { content: string; cards?: string }[]) {
+  const [needs, products] = await Promise.all([
+    activeNeeds(),
+    db.product.findMany({
+      where: { storeId, status: "ACTIVE" },
+      select: { id: true, title: true, productType: true, tags: true, assets: { where: { status: "APPROVED", needId: { not: null } }, select: { needId: true, kind: true } } },
+      orderBy: { title: "asc" },
+    }),
+  ]);
+  const current = pieceInChat(products, lines) ?? pageProduct;
+  // Pieces without saved media are left out, and the list is capped so the prompt stays short.
+  const withMedia = products.filter((p) => p.assets.length);
+  const first = withMedia.filter((p) => p.id === current?.id);
+  return needsBrief(needs, [...first, ...withMedia.filter((p) => p.id !== current?.id)].slice(0, 20), current);
 }
 
 /** Shopper words kept for the team: short, on one line, without phone numbers or email addresses. */

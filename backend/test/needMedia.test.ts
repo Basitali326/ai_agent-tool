@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { matchNeeds } from "../src/lib/needs.js";
 import { readVerdict } from "../src/lib/previewCheck.js";
-import { cleanWords, noteLine, pickMedia, pieceNamed } from "../src/lib/needMedia.js";
+import { cleanWords, needsBrief, pickMedia, pieceInChat, pieceNamed } from "../src/lib/needMedia.js";
 
 // The rows of the needs list migration: id, code, label, helpsWith, category, tasks, prompt, keywords.
 const sql = readFileSync(new URL("../prisma/migrations/20261218_needs_list/migration.sql", import.meta.url), "utf8");
@@ -43,11 +43,27 @@ describe("choosing saved media", () => {
 });
 
 describe("what Noor is told before she answers", () => {
-  const row = (productId: string, title: string, kind = "IMAGE") => ({ productId, kind, product: { title } });
-  it("this piece first, then other pieces, then nothing saved", () => {
-    assert.match(noteLine("Seated", [row("p", "Kandura"), row("p", "Kandura", "VIDEO")], "p"), /photo and video saved for the piece on this page/);
-    assert.match(noteLine("Seated", [row("q", "Pearl Vine Abaya")], "p"), /nothing saved for the piece on this page, but saved for Pearl Vine Abaya \(id: q, made for: women\)/);
-    assert.match(noteLine("Seated", [], "p"), /nothing saved yet/);
+  const pieces = [{ id: "f", title: "Floral Collar Abaya", assets: [{ needId: needs[0].id, kind: "IMAGE" }, { needId: needs[0].id, kind: "VIDEO" }] }];
+  it("has every need, and what is saved for the piece in the chat", () => {
+    const text = needsBrief(needs, pieces, pieces[0]);
+    for (const n of needs) assert.ok(text.includes(`- ${n.code}: ${n.label}`), n.code);
+    assert.match(text, /now about: Floral Collar Abaya \(id: f\)\. Saved photos and videos of it: seated \(photo and video\)/);
+    assert.match(needsBrief(needs, pieces, null), /No single piece is chosen yet/);
+    assert.match(needsBrief(needs, pieces, { id: "k", title: "Kandura" }), /Saved photos and videos of it: none/);
+  });
+});
+
+describe("the piece a chat is about", () => {
+  const pieces = [{ id: "a", title: "Wrap Abaya" }, { id: "s", title: "Wrap Abaya Set" }, { id: "f", title: "Floral Collar Abaya" }];
+  const at = (...lines: { content: string; cards?: string }[]) => pieceInChat(pieces, lines)?.id ?? null;
+  it("is the last one named, and stays while nobody names another", () => {
+    assert.equal(at({ content: "We have the Wrap Abaya." }, { content: "The Floral Collar Abaya opens at the front." }, { content: "she is bed-bound" }), "f");
+    assert.equal(at({ content: "Here it is", cards: '[{"type":"media","productTitle":"Floral Collar Abaya"}]' }, { content: "show me all" }), "f");
+    assert.equal(at({ content: "The Wrap Abaya Set is easy" }), "s");
+  });
+  it("is nobody's when several were just offered, or none", () => {
+    assert.equal(at({ content: "Wrap Abaya or Floral Collar Abaya?" }, { content: "hmm" }), null);
+    assert.equal(at({ content: "hello" }), null);
   });
 });
 

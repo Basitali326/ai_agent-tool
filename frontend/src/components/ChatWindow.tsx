@@ -112,9 +112,9 @@ function Cards({ cards, shopDomain }: { cards: ChatCard[]; shopDomain?: string }
             {c.kind === "VIDEO" ? (
               <video src={c.url} controls muted playsInline className="h-28 w-full bg-slate-100 object-cover" />
             ) : (
-              <img src={c.url} alt={c.productTitle} loading="lazy" className="h-28 w-full object-cover" />
+              <img src={c.url} alt={c.title ? `${c.productTitle}: ${c.title}` : c.productTitle} loading="lazy" className="h-28 w-full object-cover" />
             )}
-            <div className="p-2">{c.productTitle}{c.ai && <span className="block text-slate-500">AI preview</span>}</div>
+            <div className="p-2">{c.title ?? c.productTitle}{c.ai && <span className="block text-slate-500">AI preview</span>}</div>
           </div>
         ),
       )}

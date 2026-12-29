@@ -31,7 +31,7 @@ export type FeedbackRow = {
 };
 export type ChatCard =
   | { type: "product"; id: string; title: string; handle: string; price: string | null; imageUrl: string | null }
-  | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string; ai?: boolean; making?: boolean }
+  | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string; title?: string; ai?: boolean; making?: boolean }
   | { type: "steps"; items: string[] }
   | PreOrderCard;
 export type PreOrderCard = {
