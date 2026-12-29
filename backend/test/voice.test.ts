@@ -21,7 +21,7 @@ beforeEach(() => {
   sent = [];
   env.geminiKey = "test-key";
   env.groqKey = "";
-  delete process.env.VOICE_PROVIDER;
+  process.env.VOICE_PROVIDER = "gemini";
 });
 after(() => {
   globalThis.fetch = realFetch;
@@ -32,6 +32,12 @@ after(() => {
 });
 
 describe("voice input", () => {
+  it("is off until VOICE_PROVIDER is set, and refuses recordings", async () => {
+    delete process.env.VOICE_PROVIDER;
+    assert.equal(voiceReady(), false);
+    await assert.rejects(transcribe(Buffer.from("clip"), "audio/webm", "en"), status(503));
+    assert.equal(sent.length, 0);
+  });
   it("works with only the Gemini key", () => {
     assert.equal(voiceProvider(), "gemini");
     assert.equal(voiceReady(), true);

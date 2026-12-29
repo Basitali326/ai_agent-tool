@@ -25,7 +25,7 @@ export const env = {
   geminiModel: process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
   claudeModel: process.env.CLAUDE_MODEL ?? "claude-opus-5-5",
   claudeEffort: (process.env.CLAUDE_EFFORT ?? "low") as "low" | "medium" | "high",
-  // Voice input with Groq, only when VOICE_PROVIDER=groq (default is Gemini, see lib/voice.ts).
+  // Voice input with Groq, only when VOICE_PROVIDER=groq (see lib/voice.ts).
   groqKey: process.env.GROQ_API_KEY ?? "",
   groqSttModel: process.env.GROQ_STT_MODEL ?? "whisper-large-v3",
   chatModel: process.env.OPENAI_CHAT_MODEL ?? "gpt-4.1-mini",

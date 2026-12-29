@@ -1,5 +1,6 @@
 // Speech-to-text for the storefront widget's voice input.
-//   VOICE_PROVIDER=gemini (default when GEMINI_API_KEY is set, same key as chat, images and videos) or groq.
+//   VOICE_PROVIDER=gemini (same key as chat, images and videos) or groq. Empty = voice input is off:
+//   the widget hides its microphone and the API refuses recordings.
 import { GoogleGenAI, ApiError as GeminiError } from "@google/genai";
 import { env } from "./env.js";
 import { transcribeGroq } from "./groq.js";
@@ -7,14 +8,16 @@ import { HttpError } from "./http.js";
 
 export type Transcript = { text: string; language: "en" | "ar" };
 
-export function voiceProvider(): "gemini" | "groq" {
+export function voiceProvider(): "gemini" | "groq" | "off" {
   const want = (process.env.VOICE_PROVIDER ?? "").trim().toLowerCase();
-  if (want === "gemini" || want === "groq") return want;
-  return env.geminiKey ? "gemini" : "groq";
+  return want === "gemini" || want === "groq" ? want : "off";
 }
 
 /** The widget shows its microphone only when voice input can work. */
-export const voiceReady = () => !!(voiceProvider() === "gemini" ? env.geminiKey : env.groqKey);
+export function voiceReady(): boolean {
+  const p = voiceProvider();
+  return p === "gemini" ? !!env.geminiKey : p === "groq" ? !!env.groqKey : false;
+}
 
 /** Audio types the browsers record in, as Gemini names them. */
 const GEMINI_MIME: Record<string, string> = { "audio/mp4": "audio/m4a", "audio/x-m4a": "audio/m4a", "audio/x-wav": "audio/wav" };
@@ -63,5 +66,8 @@ async function transcribeGemini(audio: Buffer, mime: string, uiLang: "en" | "ar"
   }
 }
 
-export const transcribe = (audio: Buffer, mime: string, uiLang: "en" | "ar"): Promise<Transcript> =>
-  voiceProvider() === "gemini" ? transcribeGemini(audio, mime, uiLang) : transcribeGroq(audio, mime, uiLang);
+export async function transcribe(audio: Buffer, mime: string, uiLang: "en" | "ar"): Promise<Transcript> {
+  const p = voiceProvider();
+  if (p === "off") throw new HttpError(503, "Voice input is turned off");
+  return p === "gemini" ? transcribeGemini(audio, mime, uiLang) : transcribeGroq(audio, mime, uiLang);
+}
