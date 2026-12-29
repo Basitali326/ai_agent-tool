@@ -1,40 +1,90 @@
 "use client";
-// Review queue for every product: click an item to watch it, edit, note, approve or reject.
-// Need media is approved for its need only; other media goes to the Shopify product as well.
-import { useCallback, useState } from "react";
+// Review queue for every product: search, pick a status tab, then approve or reject on the card or
+// open an item to see its prompt. Need media is approved for its need only; other media goes to the
+// Shopify product as well. Same look as Content > Products (the `content-library` palette).
+import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/useAuth";
-import type { Asset, Paged } from "@/lib/types";
-import { useAssetActions, useMakingPoll } from "@/lib/media";
-import { Alert, PageHeader, PageSkeleton, ReactionSummary } from "@/components/ui";
+import type { Asset, MediaCounts, Paged } from "@/lib/types";
+import { noun, useAssetActions, useMakingPoll, type AssetActions } from "@/lib/media";
+import { Alert, ReactionSummary, useDebounced } from "@/components/ui";
 import Pagination from "@/components/Pagination";
-import MediaCard, { CardButton } from "@/components/media/MediaCard";
+import { MediaThumb } from "@/components/media/MediaCard";
+import StatusBadge from "@/components/media/StatusBadge";
 
 const MediaPopup = dynamic(() => import("@/components/media/MediaPopup"), { ssr: false });
 
-const TABS = [
-  ["PENDING", "Awaiting approval"],
-  ["APPROVED", "Approved"],
-  ["REJECTED", "Rejected"],
-  ["QUEUED,GENERATING,FAILED", "Being made / failed"],
-] as const;
+type Status = keyof MediaCounts;
+const TABS: [Status[], string][] = [
+  [["PENDING"], "Awaiting approval"],
+  [["APPROVED"], "Approved"],
+  [["REJECTED"], "Rejected"],
+  [["QUEUED", "GENERATING", "FAILED"], "Being made / failed"],
+];
 const PAGE_SIZE = 24;
 
+const GRID = "grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-4";
+const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
+const small = `inline-flex h-8 flex-1 items-center justify-center whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition disabled:opacity-50 ${focus}`;
+const primary = `${small} bg-brand text-white hover:brightness-90`;
+const secondary = `${small} border border-(--color-line) bg-white text-slate-700 hover:bg-slate-50`;
+const field = "h-8 rounded-lg border border-(--color-line) bg-white px-2.5 text-xs outline-none focus:border-brand focus:ring-2 focus:ring-brand/20";
+
+function ApprovalCard({ a, progress, canApprove, act, onOpen }: { a: Asset; progress?: number; canApprove: boolean; act: AssetActions; onOpen: () => void }) {
+  const name = a.product?.title ?? `Untitled ${noun(a)}`;
+  const what = a.need?.label ?? "Product gallery";
+  return (
+    <li className="flex flex-col overflow-hidden rounded-xl border border-(--color-line) bg-white transition hover:shadow-md">
+      <button type="button" tabIndex={-1} aria-hidden="true" onClick={onOpen} className="relative block h-[220px] w-full overflow-hidden bg-slate-100 [&_img]:object-top">
+        <MediaThumb a={a} progress={progress} />
+        <span className="absolute left-2 top-2"><StatusBadge s={a.status} /></span>
+        {a.isMain && <span className="absolute right-2 top-2 rounded-full bg-brand px-2 py-0.5 text-[11px] font-semibold text-white">★ Main</span>}
+      </button>
+      <div className="flex flex-1 flex-col gap-2 p-3">
+        <div className="min-w-0">
+          <button type="button" onClick={onOpen} title={name} aria-label={`Open ${noun(a)}: ${name}, ${what}`} className={`block max-w-full truncate rounded text-left text-sm font-semibold leading-5 text-slate-900 hover:text-brand ${focus}`}>{name}</button>
+          <p className="truncate text-xs text-slate-500" title={what}>{what}</p>
+        </div>
+        {a.status === "APPROVED" && <ReactionSummary r={a.reactions} />}
+        <div className="mt-auto flex gap-1.5">
+          {canApprove && a.status === "PENDING" ? (
+            <>
+              <button type="button" className={primary} disabled={!!act.busy} onClick={() => act.approve(a)}>Approve</button>
+              <button type="button" className={secondary} disabled={!!act.busy} onClick={() => act.reject(a)}>Reject</button>
+            </>
+          ) : (
+            <button type="button" className={secondary} onClick={onOpen}>Open</button>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
 export default function Approvals() {
-  const [tab, setTab] = useState<string>("PENDING");
+  const [tab, setTab] = useState(0);
   const [kind, setKind] = useState("");
+  const [search, setSearch] = useState("");
+  const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
   const qc = useQueryClient();
   const canApprove = useCan()("media.approve");
-  const q = new URLSearchParams({ status: tab, page: String(page), pageSize: String(PAGE_SIZE), ...(kind && { kind }) }).toString();
+  useEffect(() => setPage(1), [tab, kind, q]);
+
+  const params = new URLSearchParams({ status: TABS[tab][0].join(","), page: String(page), pageSize: String(PAGE_SIZE), ...(kind && { kind }), ...(q && { q }) }).toString();
   const { data, error } = useQuery({
-    queryKey: ["assets", q],
-    queryFn: () => api<Paged<Asset>>(`/assets?${q}`),
+    queryKey: ["assets", params],
+    queryFn: () => api<Paged<Asset> & { counts?: MediaCounts }>(`/assets?${params}`),
     placeholderData: keepPreviousData,
   });
+  // Approving the last item of the last page leaves that page empty: go to the new last page.
+  useEffect(() => {
+    if (data && !data.items.length && data.total && data.page > 1) setPage(Math.ceil(data.total / data.pageSize));
+  }, [data]);
+
   const reload = useCallback(() => qc.invalidateQueries({ queryKey: ["assets"] }), [qc]);
   const act = useAssetActions(reload);
   const progress = useMakingPoll(data?.items ?? [], reload);
@@ -43,50 +93,55 @@ export default function Approvals() {
     setOpenId(id);
   };
   const opened = openId ? data?.items.find((a) => a.id === openId) : null;
+  const count = (s: Status[]) => (data?.counts ? s.reduce((n, k) => n + (data.counts?.[k] ?? 0), 0) : "…");
 
   return (
-    <>
-      <PageHeader title="Approvals" sub="Click an item to see its prompt and the result, then approve or reject it.">
-        <select aria-label="Type" className="input w-40" value={kind} onChange={(e) => { setKind(e.target.value); setPage(1); }}>
-          <option value="">Images and videos</option>
-          <option value="VIDEO">Videos</option>
-          <option value="IMAGE">Images</option>
-        </select>
-      </PageHeader>
-      <div role="tablist" className="mb-4 flex flex-wrap gap-2">
-        {TABS.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "btn-primary" : "btn-ghost"} onClick={() => { setTab(k); setPage(1); }}>{label}</button>
-        ))}
+    <div className="content-library md:-mt-3">
+      <div className="mb-3">
+        <h1 className="text-2xl font-semibold leading-8">Approvals</h1>
+        <p className="text-sm text-slate-500">Click an item to see its prompt and the result, then approve or reject it.</p>
       </div>
+
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-(--color-line) bg-white px-3 py-2">
+        <div role="group" aria-label="Filter by status" className="flex max-w-full gap-0.5 overflow-x-auto">
+          {TABS.map(([statuses, label], i) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={tab === i}
+              onClick={() => setTab(i)}
+              className={`h-8 shrink-0 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand ${tab === i ? "bg-brand/10 text-brand" : "text-slate-600 hover:bg-slate-100"}`}
+            >
+              {label} <span className="tabular-nums">({count(statuses)})</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex min-w-64 flex-1 items-center justify-end gap-2">
+          <input type="search" aria-label="Search approvals" maxLength={100} className={`${field} w-full min-w-0 xl:max-w-64`} placeholder="Search product, need or prompt..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <select aria-label="Type" className={`${field} shrink-0`} value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="">All types</option>
+            <option value="IMAGE">Images</option>
+            <option value="VIDEO">Videos</option>
+          </select>
+        </div>
+      </div>
+
       <Alert msg={act.message.text || error?.message || ""} tone={act.message.ok ? "ok" : "error"} />
       {!data ? (
-        <PageSkeleton />
+        !error && <div className={GRID}>{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton h-[330px]" />)}</div>
       ) : data.items.length === 0 ? (
-        <p className="card text-sm text-slate-500">Nothing here.</p>
+        <div className="card text-center text-sm text-slate-500">{q ? `Nothing in this tab matches "${q}".` : "Nothing in this tab right now."}</div>
       ) : (
         <>
-          <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+          <ul className={GRID}>
             {data.items.map((a) => (
-              <li key={a.id} className="card space-y-1.5 p-2.5">
-                <MediaCard a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => open(x.id)} className="w-full">
-                  {canApprove && a.status === "PENDING" && (
-                    <>
-                      <CardButton disabled={!!act.busy} onClick={() => act.approve(a)}>Approve</CardButton>
-                      <CardButton disabled={!!act.busy} onClick={() => act.reject(a)}>Reject</CardButton>
-                    </>
-                  )}
-                  <CardButton onClick={() => open(a.id)}>Open</CardButton>
-                </MediaCard>
-                <p className="truncate text-xs font-medium text-slate-800" title={a.product?.title}>{a.product?.title}</p>
-                <p className="truncate text-xs text-slate-500">{a.need ? `Need: ${a.need.label}` : "Product gallery"}</p>
-                {a.status === "APPROVED" && <ReactionSummary r={a.reactions} />}
-              </li>
+              <ApprovalCard key={a.id} a={a} progress={progress.get(a.id)?.progress} canApprove={canApprove} act={act} onOpen={() => open(a.id)} />
             ))}
           </ul>
-          <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
+          <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={(p) => { setPage(p); window.scrollTo({ top: 0 }); }} />
         </>
       )}
       {opened && <MediaPopup asset={opened} act={act} onClose={() => setOpenId(null)} />}
-    </>
+    </div>
   );
 }

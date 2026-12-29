@@ -39,23 +39,34 @@ assets.get("/", can("media.view", "products.view", "content.view"), ah(async (re
       storeId: z.string().optional(),
       productId: z.string().optional(),
       needId: z.string().optional(),
+      q: z.string().trim().max(100).optional(),
     })
     .and(pageQuery)
     .parse(req.query);
-  const where = {
+  const has = { contains: q.q, mode: "insensitive" as const };
+  // Everything but the status, so the status tabs can show how many match in each.
+  const base = {
     ...(q.storeId ? { storeId: q.storeId } : {}),
     ...(q.productId ? { productId: q.productId } : {}),
     ...(q.needId ? { needId: q.needId } : {}),
     ...(q.kind ? { kind: q.kind } : {}),
     ...(q.source ? { source: q.source } : {}),
-    ...(q.status ? { status: { in: q.status.split(",") } } : {}),
+    ...(q.q
+      ? { OR: [{ title: has }, { keyword: has }, { prompt: has }, { product: { title: has } }, { product: { handle: has } }, { need: { label: has } }] }
+      : {}),
   };
-  const [rows, total] = await Promise.all([
-    db.asset.findMany({ where, include, orderBy: { createdAt: "desc" }, ...skipTake(q) }),
+  const where = { ...base, ...(q.status ? { status: { in: q.status.split(",") } } : {}) };
+  const [rows, total, byStatus] = await Promise.all([
+    // The id settles ties, so an item never shows on two pages.
+    db.asset.findMany({ where, include, orderBy: [{ createdAt: "desc" }, { id: "desc" }], ...skipTake(q) }),
     db.asset.count({ where }),
+    db.asset.groupBy({ by: ["status"], where: base, _count: { _all: true } }),
   ]);
   const counts = await reactionCounts({ assetId: { in: rows.map((r) => r.id) } });
-  res.json(paged(rows.map((r) => ({ ...r, reactions: counts.get(r.id) ?? {} })), total, q));
+  res.json({
+    ...paged(rows.map((r) => ({ ...r, reactions: counts.get(r.id) ?? {} })), total, q),
+    counts: Object.fromEntries(byStatus.map((g) => [g.status, g._count._all])),
+  });
 }));
 
 async function get(id: string) {
