@@ -337,8 +337,17 @@ function selectionText(sel: NonNullable<Parameters<typeof chat>[0]["selection"]>
     : null;
 }
 
+/** The most pieces shown for one search. Above this the shopper is told there are more. */
+const MAX_FOUND = 12;
+
+/** Best word match first, then the pieces with the most saved photos, then by name, so the order never depends on luck. */
+export function rankPieces<P extends { title: string; tags: string; productType: string; saved: number }>(rows: P[], words: string[]) {
+  const score = (p: P) => words.filter((w) => `${p.title} ${p.tags} ${p.productType}`.toLowerCase().includes(w)).length;
+  return [...rows].sort((a, b) => score(b) - score(a) || b.saved - a.saved || a.title.localeCompare(b.title));
+}
+
 async function searchProducts(storeId: string, query: string, cards: Card[]) {
-  const words = query.toLowerCase().split(/\s+/).filter((w) => w.length > 1).slice(0, 5);
+  const words = query.toLowerCase().split(/\s+/).map((w) => (/^[a-z]{4,}[^s]s$/.test(w) ? w.slice(0, -1) : w)).filter((w) => w.length > 1).slice(0, 5); // "abayas" finds "abaya"
   if (!words.length) return "No results.";
   const rows = await db.product.findMany({
     where: {
@@ -351,19 +360,23 @@ async function searchProducts(storeId: string, query: string, cards: Card[]) {
         { description: { contains: w, mode: "insensitive" as const } },
       ]),
     },
-    take: 40,
+    include: { _count: { select: { assets: { where: { status: "APPROVED" } } } } },
+    orderBy: { title: "asc" },
+    take: 100,
   });
-  // Rank by how many words match the title/tags/type.
-  const score = (p: (typeof rows)[number]) =>
-    words.filter((w) => `${p.title} ${p.tags} ${p.productType}`.toLowerCase().includes(w)).length;
   // A piece asked for by its full name comes alone, without look-alikes next to it.
   const exact = rows.filter((p) => query.toLowerCase().includes(p.title.toLowerCase()));
-  const top = exact.length ? exact.slice(0, 4) : rows.sort((a, b) => score(b) - score(a)).slice(0, 4);
+  const found = exact.length ? exact : rankPieces(rows.map((p) => ({ ...p, saved: p._count.assets })), words);
+  const top = found.slice(0, MAX_FOUND);
   if (!top.length) return "No matching products.";
   for (const p of top)
     cards.push({ type: "product", id: p.id, title: p.title, handle: p.handle, price: priceOrNull(p.price), imageUrl: p.imageUrl });
   const media = await featureMedia(storeId, top.map((p) => p.id));
-  return top.map((p) => describe(p, media(p.id))).join("\n---\n");
+  const intro =
+    top.length > 1
+      ? `${found.length} pieces match${found.length > top.length ? `, the best ${top.length} are shown` : " and all are shown"} as cards: ${top.map((p) => p.title).join(", ")}. If you name or list pieces, name every one of them, each in a few words. Never leave one out silently: if you point out only the ones that suit the wearer, say how many others there are.\n---\n`
+      : "";
+  return intro + top.map((p) => describe(p, media(p.id))).join("\n---\n");
 }
 
 type Ask = { needs: string[]; all: boolean; other: string };

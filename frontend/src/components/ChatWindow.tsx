@@ -41,7 +41,7 @@ export default function ChatWindow({
                 </ul>
               ) : null,
             )}
-            <Bubble role={m.role} color={color}>{m.content}</Bubble>
+            <Bubble role={m.role} color={color}>{withBold(m.content)}</Bubble>
             {m.cards?.map((c, j) => (c.type === "preorder" ? <PreOrderBox key={j} p={c} /> : null))}
             {!!m.cards?.some((c) => c.type === "product" || c.type === "media") && <Cards cards={m.cards} shopDomain={shopDomain} />}
             {renderActions && m.role === "assistant" && renderActions(m)}
@@ -52,6 +52,11 @@ export default function ChatWindow({
       {footer}
     </div>
   );
+}
+
+/** Shows **bold** as bold, like the storefront widget. */
+function withBold(text: string) {
+  return text.split(/\*\*([^*\n]+)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
 }
 
 function Bubble({ role, color, children }: { role: string; color: string; children: React.ReactNode }) {

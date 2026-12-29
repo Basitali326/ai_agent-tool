@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { matchNeeds } from "../src/lib/needs.js";
 import { readVerdict } from "../src/lib/previewCheck.js";
+import { rankPieces } from "../src/lib/chat.js";
 import { cleanWords, needsBrief, pickMedia, pieceInChat, pieceNamed } from "../src/lib/needMedia.js";
 
 // The rows of the needs list migration: id, code, label, helpsWith, category, tasks, prompt, keywords.
@@ -84,5 +85,16 @@ describe("the check before a shopper sees an AI preview", () => {
   it("passes only a clear yes", () => {
     assert.equal(readVerdict('{"ok":true,"reason":"Same garment."}').ok, true);
     for (const raw of ['{"ok":false,"reason":"Different colour."}', '{"ok":"true"}', "{}", "not json", undefined]) assert.equal(readVerdict(raw).ok, false, String(raw));
+  });
+});
+
+describe("search results", () => {
+  it("keeps every matching piece, with the one that has the most saved photos first among equals", () => {
+    const p = (title: string, saved = 0) => ({ title, tags: "", productType: "Abaya", saved });
+    const rows = [p("Pearl Vine Abaya"), p("Scalloped Wave Abaya"), p("Layered Wrap Abaya Set"), p("Gold Vine Wrap Abaya"), p("Floral Collar Abaya", 12)];
+    const names = rankPieces(rows, ["abaya"]).map((x) => x.title);
+    assert.equal(names.length, 5);
+    assert.equal(names[0], "Floral Collar Abaya");
+    assert.equal(rankPieces(rows, ["pearl", "abaya"])[0].title, "Pearl Vine Abaya");
   });
 });
