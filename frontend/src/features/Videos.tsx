@@ -47,7 +47,7 @@ export default function Videos() {
 
   return (
     <>
-      <PageHeader title="Video studio" sub="Your video library per product. Approved videos show on the Shopify product and in the chat." />
+      <PageHeader title="Video studio" sub="Your video library per product. Approved videos show in the chat." />
       <div className="card mb-8 space-y-5">
         <StoreProductPicker onChange={onPick} />
         <div>

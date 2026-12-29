@@ -67,7 +67,7 @@ export function useAssetActions(onChanged: () => unknown) {
       run(
         a,
         () => post(`/assets/${a.id}/approve`, { note, main }),
-        a.needId ? (main ? "Approved. Shoppers now see this version." : `Approved for "${a.need?.label ?? "its need"}".`) : "Approved and published to Shopify and the chat.",
+        a.needId ? (main ? "Approved. Shoppers now see this version." : `Approved for "${a.need?.label ?? "its need"}".`) : "Approved. Noor can show it now.",
       ),
     /** Opens the reject box (reason, comment, improved prompt); a note already typed is carried into it. */
     async reject(a: Asset, note?: string) {
