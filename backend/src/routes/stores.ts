@@ -6,6 +6,7 @@ import { ah, HttpError } from "../lib/http.js";
 import { pageQuery, paged, skipTake } from "../lib/paging.js";
 import { fetchClientToken, storeCreds, syncProducts, testConnection } from "../lib/shopify.js";
 import { syncStore } from "../lib/knowledge.js";
+import { contentChanged } from "../lib/jobs.js";
 import { can, signedIn } from "../lib/permissions.js";
 
 export const stores = Router();
@@ -77,7 +78,9 @@ stores.post("/:id/test", can("stores.edit"), ah(async (req, res) => {
 }));
 
 stores.post("/:id/sync", can("stores.edit"), ah(async (req, res) => {
-  res.json({ synced: await syncProducts(String(req.params.id)) });
+  const synced = await syncProducts(String(req.params.id));
+  contentChanged(); // new and removed products show on the Content page at once
+  res.json({ synced });
 }));
 
 /** Products + store info + policies + pages in one go (Knowledge page button; the daily cron does the same). */

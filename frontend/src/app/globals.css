@@ -16,3 +16,11 @@ h1, h2 { font-family: var(--font-display); }
 @utility label { @apply mb-1 block text-sm font-medium text-slate-700; }
 @utility input { @apply w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-200; }
 @utility skeleton { @apply animate-pulse rounded-lg bg-slate-200; }
+
+/* Content > Products: its own palette (also the sidebar beside it) while that page is open. */
+body:has(.content-library) {
+  --color-brand: #a62d5b;
+  --color-side: #18141c;
+  --color-line: #e6e3e9;
+  background: #f8f7f9;
+}

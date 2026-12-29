@@ -12,10 +12,23 @@ import { can } from "../lib/permissions.js";
 
 export const content = Router();
 
-/** Synced products of a store with search, and how many need media each one has. */
+// Filter tabs on the Content page. Every product is in exactly one, so the counts add up to "all":
+// something to review, else something approved, else it still needs media.
+const SHOW = {
+  all: {},
+  needs: { assets: { none: { status: { in: ["PENDING", "APPROVED"] } } } },
+  waiting: { assets: { some: { status: "PENDING" } } },
+  approved: { AND: [{ assets: { some: { status: "APPROVED" } } }, { assets: { none: { status: "PENDING" } } }] },
+};
+type Show = keyof typeof SHOW;
+
+/** Synced products of a store with search and a status tab, their media counts and how many needs are live. */
 content.get("/products", can("content.view"), ah(async (req, res) => {
-  const q = z.object({ storeId: z.string(), q: z.string().trim().max(100).optional() }).and(pageQuery).parse(req.query);
-  const where = {
+  const q = z
+    .object({ storeId: z.string(), q: z.string().trim().max(100).optional(), show: z.enum(["all", "needs", "waiting", "approved"]).default("all") })
+    .and(pageQuery)
+    .parse(req.query);
+  const base = {
     storeId: q.storeId,
     ...(q.q
       ? { OR: [{ title: { contains: q.q, mode: "insensitive" as const } }, { handle: { contains: q.q, mode: "insensitive" as const } }, { tags: { contains: q.q, mode: "insensitive" as const } }] }
@@ -23,13 +36,25 @@ content.get("/products", can("content.view"), ah(async (req, res) => {
   };
   // Cached for 30 s per query; any media change clears it (lib/jobs.ts contentChanged).
   const body = await cached(`content:products:${JSON.stringify(q)}`, 30_000, async () => {
-    const [rows, total] = await Promise.all([
-      db.product.findMany({ where, orderBy: { title: "asc" }, ...skipTake(q), select: { id: true, title: true, handle: true, imageUrl: true, price: true, status: true, productType: true } }),
-      db.product.count({ where }),
+    const count = (show: Show) => db.product.count({ where: { AND: [base, SHOW[show]] } });
+    const [rows, all, needs, waiting, approved, needsTotal] = await Promise.all([
+      db.product.findMany({ where: { AND: [base, SHOW[q.show]] }, orderBy: { title: "asc" }, ...skipTake(q), select: { id: true, title: true, handle: true, imageUrl: true, price: true, status: true, productType: true } }),
+      count("all"),
+      count("needs"),
+      count("waiting"),
+      count("approved"),
+      activeNeeds().then((n) => n.length),
     ]);
-    const counts = await db.asset.groupBy({ by: ["productId", "status"], where: { productId: { in: rows.map((r) => r.id) } }, _count: { _all: true } });
+    const tabs: Record<Show, number> = { all, needs, waiting, approved };
+    const productId = { in: rows.map((r) => r.id) };
+    const [counts, live] = await Promise.all([
+      db.asset.groupBy({ by: ["productId", "status"], where: { productId }, _count: { _all: true } }),
+      // One row per product + need that has a main image or video, the same rule as the product page.
+      db.asset.groupBy({ by: ["productId", "needId"], where: { productId, isMain: true, need: { active: true } } }),
+    ]);
     const media = (id: string) => Object.fromEntries(counts.filter((c) => c.productId === id).map((c) => [c.status, c._count._all]));
-    return paged(rows.map((r) => ({ ...r, media: media(r.id) })), total, q);
+    const items = rows.map((r) => ({ ...r, media: media(r.id), needsLive: live.filter((l) => l.productId === r.id).length }));
+    return { ...paged(items, tabs[q.show], q), counts: tabs, needsTotal };
   });
   res.json(body);
 }));
