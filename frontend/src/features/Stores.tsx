@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { useCan } from "@/lib/useAuth";
 import type { Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
+import Pagination, { usePaged } from "@/components/Pagination";
 import { useConfirm } from "@/components/ConfirmDialog";
 
 export default function Stores() {
@@ -38,6 +39,8 @@ export default function Stores() {
       return "Store connected.";
     });
   };
+
+  const { shown, pager } = usePaged(data ?? [], 10);
 
   if (error) return <Alert msg={error} />;
   if (!data) return <PageSkeleton />;
@@ -101,7 +104,7 @@ export default function Stores() {
 
       <div className="space-y-3">
         {data.length === 0 && <p className="text-sm text-slate-500">No stores connected yet.</p>}
-        {data.map((s) => (
+        {shown.map((s) => (
           <div key={s.id} className="card flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="font-medium">{s.name}</p>
@@ -133,6 +136,7 @@ export default function Stores() {
           </div>
         ))}
       </div>
+      <Pagination {...pager} />
     </>
   );
 }

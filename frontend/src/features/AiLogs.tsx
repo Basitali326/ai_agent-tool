@@ -3,12 +3,15 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { Store } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
+import Pagination from "@/components/Pagination";
+
+const PAGE_SIZE = 10; // fixed by the API
 
 type Row = {
   id: string; storeName: string; source: string; provider: string; model: string;
   ok: boolean; ms: number; error: string | null; prompt: string; createdAt: string;
 };
-type Data = { summary: { database: number; ok: number; failed: number }; rows: Row[]; page: number; pages: number; total: number };
+type Data = { summary: { database: number; ok: number; failed: number }; rows: Row[]; page: number; total: number };
 
 export default function AiLogs() {
   const stores = useLoad(useCallback(() => api<Store[]>("/stores"), []));
@@ -114,18 +117,7 @@ export default function AiLogs() {
         </div>
       )}
 
-      {data.total > 0 && (
-        <nav className="mt-4 flex items-center justify-between gap-2" aria-label="AI logs pages">
-          <p className="text-sm text-slate-500">
-            {(data.page - 1) * 10 + 1}–{Math.min(data.page * 10, data.total)} of {data.total}
-          </p>
-          <div className="flex items-center gap-2">
-            <button className="btn-ghost" onClick={() => setPage(data.page - 1)} disabled={loading || data.page <= 1}>Previous</button>
-            <span className="text-sm text-slate-600">Page {data.page} of {data.pages}</span>
-            <button className="btn-ghost" onClick={() => setPage(data.page + 1)} disabled={loading || data.page >= data.pages}>Next</button>
-          </div>
-        </nav>
-      )}
+      <Pagination page={data.page} pageSize={PAGE_SIZE} total={data.total} onPage={setPage} busy={loading} />
     </>
   );
 }

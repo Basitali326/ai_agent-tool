@@ -15,7 +15,7 @@ import { useCan } from "@/lib/useAuth";
 import { isMaking, useAssetActions, useMakingPoll } from "@/lib/media";
 import { filterNeeds, needCategories } from "@/lib/needs";
 import { Alert, PageSkeleton } from "@/components/ui";
-import Pagination from "@/components/Pagination";
+import Pagination, { usePaged } from "@/components/Pagination";
 import MediaCard, { MediaThumb } from "@/components/media/MediaCard";
 
 // The edit screen (with its player and forms) and the review popup load only when opened.
@@ -112,6 +112,7 @@ export default function ContentProduct() {
 
   const items = useMemo(() => [...(data?.needs.flatMap(all) ?? []), ...(data?.other ?? [])], [data]);
   const progress = useMakingPoll(items, reload);
+  const other = usePaged(data?.other ?? [], 24);
 
   if (!data) return error ? <Alert msg={error.message} /> : <PageSkeleton />;
   const { product } = data;
@@ -136,8 +137,6 @@ export default function ContentProduct() {
 
   return (
     <>
-      <Link href="/content" className="mb-4 inline-block text-sm text-slate-600 hover:text-slate-900">← All products</Link>
-
       <section className="card mb-6 grid gap-6 md:grid-cols-[auto_minmax(0,1fr)_16rem] md:items-center">
         <div className="h-28 w-24 overflow-hidden rounded-lg bg-slate-100">
           {product.imageUrl && <img src={product.imageUrl} alt="" className="h-full w-full object-cover" />}
@@ -219,8 +218,9 @@ export default function ContentProduct() {
           <h2 className="mb-1 text-lg font-semibold">Other media for this product</h2>
           <p className="mb-4 text-sm text-slate-500">Made in the studios without a need. These go to the Shopify product gallery when approved.</p>
           <div className="flex flex-wrap gap-3">
-            {data.other.map((a) => <MediaCard key={a.id} a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => setPopupId(x.id)} className="w-28" />)}
+            {other.shown.map((a) => <MediaCard key={a.id} a={a} progress={progress.get(a.id)?.progress} onOpen={(x) => setPopupId(x.id)} className="w-28" />)}
           </div>
+          <Pagination {...other.pager} />
         </section>
       )}
 

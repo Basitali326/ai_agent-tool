@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/useAuth";
 import { Alert, PageHeader, PageSkeleton } from "@/components/ui";
+import Pagination, { usePaged } from "@/components/Pagination";
 import { useConfirm } from "@/components/ConfirmDialog";
 
 type RoleLite = { id: string; key: string; name: string };
@@ -95,6 +96,8 @@ export default function Users() {
     }, "Password reset.");
   }
 
+  const { shown, pager } = usePaged(users.data ?? [], 20);
+
   if (users.isLoading || roles.isLoading) return <PageSkeleton />;
   const roleList = roles.data ?? [];
 
@@ -143,7 +146,7 @@ export default function Users() {
             </tr>
           </thead>
           <tbody>
-            {(users.data ?? []).map((u) => {
+            {shown.map((u) => {
               const self = u.id === me?.id;
               return (
                 <tr key={u.id} className={`border-b border-slate-100 last:border-0 ${u.active ? "" : "text-slate-400"}`}>
@@ -183,6 +186,7 @@ export default function Users() {
           </tbody>
         </table>
       </div>
+      <Pagination {...pager} />
     </div>
   );
 }

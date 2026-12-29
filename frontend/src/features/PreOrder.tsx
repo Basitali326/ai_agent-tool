@@ -30,16 +30,14 @@ export default function PreOrderPage({ id }: { id: string }) {
     }
   };
 
-  const back = <Link href="/preorders" className="text-sm text-slate-600 underline">Back to pre-orders</Link>;
-  if (loadError) return <>{back}<div className="mt-4"><Alert msg={loadError.message} /></div></>;
+  if (loadError) return <Alert msg={loadError.message} />;
   if (!p) return <PageSkeleton />;
   const edit = can("preorders.edit");
   const shop = p.shopDomain.replace(".myshopify.com", "");
 
   return (
     <>
-      {back}
-      <div className="mb-6 mt-2 flex flex-wrap items-center gap-3">
+      <div className="mb-6 flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold">{p.number}</h1>
         <StatusPill status={p.status} />
         <p className="w-full text-sm text-slate-500">{when(p.confirmedAt ?? p.createdAt)} from {SOURCE[p.source]}</p>

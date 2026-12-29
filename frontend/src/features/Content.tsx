@@ -198,18 +198,15 @@ export default function Content() {
 
   return (
     <div className="content-library md:-mt-3">
-      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]">
-        {can("stores.view") && <Link href="/stores" className={secondary}><span aria-hidden="true">←</span> Back to Stores</Link>}
-        <nav aria-label="Breadcrumb">
-          <ol className="flex items-center gap-1.5 text-slate-500">
-            <li>Content</li>
-            <li aria-hidden="true">›</li>
-            <li>{store?.name ?? "…"}</li>
-            <li aria-hidden="true">›</li>
-            <li aria-current="page" className="font-medium text-slate-900">Products</li>
-          </ol>
-        </nav>
-      </div>
+      <nav aria-label="Breadcrumb" className="mb-3 text-[13px]">
+        <ol className="flex items-center gap-1.5 text-slate-500">
+          <li>Content</li>
+          <li aria-hidden="true">›</li>
+          <li>{store?.name ?? "…"}</li>
+          <li aria-hidden="true">›</li>
+          <li aria-current="page" className="font-medium text-slate-900">Products</li>
+        </ol>
+      </nav>
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -288,7 +285,7 @@ export default function Content() {
           ) : (
             <ul className={GRID}>{data.items.map((p) => <ProductCard key={p.id} p={p} {...row} />)}</ul>
           )}
-          {data && data.total > data.pageSize && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />}
+          {data && <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />}
         </>
       )}
     </div>
