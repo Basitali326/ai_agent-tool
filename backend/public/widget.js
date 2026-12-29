@@ -27,6 +27,8 @@
   function lsGet(k) { try { return localStorage.getItem("aichat_" + k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem("aichat_" + k, v); } catch (e) {} }
 
+  // "wait" = first visit, the chat has not opened by itself yet; "1" = done. Earlier visitors have neither.
+  if (!lsGet("visitor")) lsSet("auto", "wait");
   var visitor = lsGet("visitor") || Math.random().toString(36).slice(2) + Date.now().toString(36);
   lsSet("visitor", visitor);
   // Conversations, one per product ("p:<handle>"; "general" off product pages): { key: { id, log, t } }.
@@ -85,10 +87,12 @@
       tagVideo: "How to wear video", tagImages: "Images", see: "See more",
       replyVideo: "Here's how to wear {p}. Tap to play.", replyImages: "Here are images of {p}. Tap to enlarge.",
       thisProduct: "this piece",
+      aiPreview: "AI preview", makingPreview: "Making your preview…", noPreview: "Sorry, I couldn't make a good enough preview this time. Our team has your request.",
       readAloud: "Read replies aloud", biggerText: "Bigger text", preorder: "Pre-order", draft: "Check and confirm",
       confirmed: "Confirmed", forWhom: "For", needs: "Needs", changes: "Made for them", size: "Size", deliver: "Deliver to",
       confirm: "Send request", change: "Change something", changeMsg: "I'd like to change something in the summary.",
       onRequest: "Price on request", price: "Price", measure: "Measurements",
+      quick: ["For my mother", "For my father", "For myself", "For someone I care for"],
       sendRequest: "Send request", requested: "Request sent", notOrder: "Not a final order yet: our team confirms it with you first",
     },
     ar: {
@@ -103,10 +107,12 @@
       tagVideo: "فيديو طريقة الارتداء", tagImages: "الصور", see: "شاهد المزيد",
       replyVideo: "إليك طريقة ارتداء {p}. اضغط للتشغيل.", replyImages: "إليك صور {p}. اضغط للتكبير.",
       thisProduct: "هذه القطعة",
+      aiPreview: "معاينة بالذكاء الاصطناعي", makingPreview: "جارٍ تجهيز المعاينة…", noPreview: "عذراً، لم أتمكن من تجهيز معاينة جيدة هذه المرة. وصل طلبك إلى فريقنا.",
       readAloud: "قراءة الردود بصوت عالٍ", biggerText: "نص أكبر", preorder: "طلب مسبق", draft: "راجع وأكّد",
       confirmed: "تم التأكيد", forWhom: "لـ", needs: "الاحتياجات", changes: "مصمم خصيصاً", size: "المقاس", deliver: "التوصيل إلى",
       confirm: "إرسال الطلب", change: "تعديل شيء", changeMsg: "أريد تعديل شيء في الملخص.",
       onRequest: "السعر عند الطلب", price: "السعر", measure: "المقاسات",
+      quick: ["لوالدتي", "لوالدي", "لنفسي", "لشخص أعتني به"],
       sendRequest: "إرسال الطلب", requested: "تم إرسال الطلب", notOrder: "ليس طلباً نهائياً بعد: يؤكده فريقنا معك أولاً",
     },
   };
@@ -441,6 +447,8 @@
       ".card img,.card video{width:100%;height:100%;object-fit:cover;display:block}",
       ".card .pl{position:absolute;inset:0;display:grid;place-items:center}",
       ".card .pl span{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.92);color:var(--a);display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.2)}",
+      ".card .ai{position:absolute;inset-inline-start:8px;bottom:8px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;font-weight:600;line-height:1;padding:5px 8px;border-radius:99px}",
+      ".card .wait{display:grid;place-items:center}",
       ".card .cp{padding:8px 10px;font-size:13px;line-height:1.35}",
       ".card .cp small{display:block;opacity:.7}",
       ".tags{display:flex;gap:8px;overflow-x:auto;padding:10px 12px 0;background:var(--sf);border-top:1px solid rgba(0,0,0,.07)}",
@@ -482,7 +490,9 @@
       ".vw .rx button:hover{transform:scale(1.08)}",
       ".vw .rx button[aria-pressed=true]{border-color:var(--a);box-shadow:0 0 0 2px var(--a)}",
       ".sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}",
-      "@media (max-width:520px){.box{position:fixed;inset:0;width:100%;max-width:none;height:100%;border-radius:0;bottom:0}.w.on .fab{display:none}}",
+      "@media (max-width:520px){.box{position:fixed;inset:0;width:100%;max-width:none;height:100%;border-radius:0;bottom:0}.w.on .fab{display:none}" +
+        // Opened by itself: a sheet over the lower part of the page, until the shopper uses it.
+        ".w.auto .box{inset:auto 0 0 0;height:min(64%,480px);border-radius:16px 16px 0 0}}",
       "@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}",
     ].join("");
   }
@@ -550,6 +560,10 @@
     ui.box = el("div", { class: "box", role: "dialog", "aria-labelledby": "aic-t" }, [hd, ui.pd, ui.log, ui.tags, ui.form, ui.vw]);
     ui.w = el("div", { class: "w" + (design.launcher === "hidden" ? " nofab" : "") + (bigText ? " big" : "") }, [ui.box, ui.fab]);
     ui.box.addEventListener("keydown", onKey);
+    ui.input.addEventListener("focus", engage);
+    document.addEventListener("keydown", function (e) { // opened by itself, the focus is still on the page
+      if (e.key === "Escape" && isOpen && ui.w.classList.contains("auto")) close();
+    });
     root.appendChild(style);
     root.appendChild(ui.w);
 
@@ -612,6 +626,12 @@
     var greeting = (lang === "ar" && design.greetingAr) || cfg.greeting;
     if (greeting) ui.intro.appendChild(el("div", { class: "msg a", dir: "auto" }, [richText(greeting)]));
     var data = productData;
+    if (!product && design.showQuestions) {
+      // Off product pages: tap answers to "who is it for?".
+      ui.intro.appendChild(el("div", { class: "chips" }, t("quick").map(function (q) {
+        return el("button", { class: "chip", type: "button", dir: "auto", onclick: function () { ask(q); } }, [q]);
+      })));
+    }
     if (!data) return;
     var qs = (data.questions || []).map(function (q) { return lang === "ar" && q.textAr ? q.textAr : q.text; }).filter(Boolean);
     if (design.showQuestions && qs.length) {
@@ -654,8 +674,43 @@
     }, threadKey);
   }
 
-  function mediaRow(items) {
-    return el("div", { class: "row" }, items.map(function (m) {
+  /** An AI preview still being made: a waiting card that becomes the image, or a short apology. */
+  function waitingCard(m, live) {
+    var box = el("div", { class: "card", role: "status" }, [
+      el("div", { class: "th wait" }, [el("div", { class: "typing" }, [el("i"), el("i"), el("i")])]),
+      el("div", { class: "cp", dir: "auto", text: t("makingPreview") }),
+    ]);
+    var tries = 0;
+    function gone() {
+      var row = box.parentNode;
+      if (!row) return;
+      box.remove();
+      if (live) row.parentNode.insertBefore(el("div", { class: "msg a", role: "status", dir: "auto", text: t("noPreview") }), row);
+      if (!row.childNodes.length) row.remove();
+    }
+    function check() {
+      if (tries && !box.isConnected) return; // the shopper moved to another product
+      if (++tries > 45) return gone();
+      fetch(API + "/chat/" + KEY + "/preview/" + encodeURIComponent(m.id))
+        .then(function (r) { return r.ok ? r.json() : { state: r.status === 429 ? "making" : "none" }; })
+        .catch(function () { return { state: "making" }; })
+        .then(function (j) {
+          if (j.state === "making") return void setTimeout(check, 3000);
+          if (j.state !== "ready") return gone();
+          if (!box.parentNode) return;
+          box.parentNode.replaceChild(mediaCard(m), box);
+          if (live) { announce(t("aiPreview") + ": " + (m.title || "")); scrollDown(); }
+        });
+    }
+    setTimeout(check, live ? 3000 : 0);
+    return box;
+  }
+
+  function mediaRow(items, live) {
+    return el("div", { class: "row" }, items.map(function (m) { return m.making ? waitingCard(m, live) : mediaCard(m); }));
+  }
+
+  function mediaCard(m) {
       var src = mediaUrl(m.url);
       var th = el("div", { class: "th" });
       if (m.kind === "VIDEO") {
@@ -664,13 +719,13 @@
       } else {
         th.appendChild(el("img", { src: src, alt: "", loading: "lazy" }));
       }
+      if (m.ai) th.appendChild(el("span", { class: "ai", text: t("aiPreview") }));
       var label = m.title || d("mediaHeading") || "";
       return el("button", {
         class: "card", type: "button",
-        "aria-label": (m.kind === "VIDEO" ? t("play") + ": " : "") + label,
+        "aria-label": (m.kind === "VIDEO" ? t("play") + ": " : m.ai ? t("aiPreview") + ": " : "") + label,
         onclick: function () { openViewer(m); },
       }, [th, el("div", { class: "cp", dir: "auto", text: label })]);
-    }));
   }
 
   /** A stored image URL can go stale: fall back to the store's own current product photo, else hide it. */
@@ -807,10 +862,10 @@
       if (live) speak(m.text);
       var prods = cards.filter(function (c) { return c.type === "product"; });
       var media = cards.filter(function (c) { return c.type === "media"; }).map(function (c) {
-        return { id: (c.url.match(/media\/([^/?#]+)/) || [])[1], kind: c.kind, url: c.url, title: c.title || c.productTitle };
+        return { id: (c.url.match(/media\/([^/?#]+)/) || [])[1], kind: c.kind, url: c.url, title: c.title || c.productTitle, ai: c.ai, making: c.making };
       });
       if (prods.length) ui.thread.appendChild(productRow(prods));
-      if (media.length) ui.thread.appendChild(mediaRow(media));
+      if (media.length) ui.thread.appendChild(mediaRow(media, live));
       if (design.showFeedback && m.id) ui.thread.appendChild(feedbackRow(m.id));
     }
     if (key) pushLog(key, m, id);
@@ -822,8 +877,9 @@
 
   // ---------- viewer ----------
   function openViewer(m) {
+    engage();
     ui.viewing = m;
-    ui.vTitle.textContent = m.title || d("mediaHeading") || "";
+    ui.vTitle.textContent = (m.ai ? t("aiPreview") + ": " : "") + (m.title || d("mediaHeading") || "");
     ui.vw.setAttribute("aria-label", ui.vTitle.textContent);
     ui.vStage.textContent = "";
     var src = mediaUrl(m.url);
@@ -855,15 +911,40 @@
   }
 
   // ---------- open / close / keyboard ----------
-  function open() {
+  /** Opens the chat once on a first visit: not over the newsletter popup or another dialog, not while typing. */
+  function autoOpen() {
+    if (design.autoOpen === false || design.launcher === "hidden" || lsGet("auto") !== "wait") return;
+    if (window.Shopify && window.Shopify.designMode) return;
+    if (/^\/([a-z]{2}(-[a-z]{2})?\/)?(cart|checkouts?|account)(\/|$)/i.test(location.pathname)) return;
+    var clear = 0; // seconds the page has been free; the store's popup comes after 3
+    var timer = setInterval(function () {
+      if (lsGet("auto") !== "wait") return clearInterval(timer);
+      var a = document.activeElement;
+      var blocked = document.hidden || document.querySelector("dialog[open],[aria-modal=true]") || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+      clear = blocked ? 3 : clear + 1;
+      if (clear < 5) return;
+      clearInterval(timer);
+      open(true);
+    }, 1000);
+  }
+
+  /** The shopper uses a chat that opened by itself: from now on it is a normal open chat. */
+  function engage() { ui.w.classList.remove("auto"); }
+
+  function open(auto) {
+    auto = auto === true;
     if (!root) { pendingOpen = pendingOpen || {}; return; }
     if (isOpen) return;
+    lsSet("auto", "1");
+    ui.w.classList.toggle("auto", auto);
     lastFocus = document.activeElement;
     isOpen = true;
     ui.box.classList.add("open");
     ui.w.classList.add("on");
     ui.fab.setAttribute("aria-expanded", "true");
     refreshProduct();
+    // By itself it never takes the focus: no phone keyboard, and screen readers stay where they are.
+    if (auto) return announce((lang === "ar" && design.greetingAr) || cfg.greeting || "");
     setTimeout(function () { ui.input.focus(); scrollDown(); }, 30);
   }
 
@@ -874,7 +955,7 @@
     if (ui.vw.classList.contains("open")) closeViewer();
     isOpen = false;
     ui.box.classList.remove("open");
-    ui.w.classList.remove("on");
+    ui.w.classList.remove("on", "auto");
     ui.fab.setAttribute("aria-expanded", "false");
     if (lastFocus && lastFocus.focus) lastFocus.focus(); else if (!ui.fab.hidden) ui.fab.focus();
   }
@@ -905,6 +986,7 @@
     text = String(text || "").trim();
     if (!text || busy) return;
     if (!isOpen) open();
+    engage();
     busy = true;
     ui.send.disabled = true;
     ui.mic.disabled = true;
@@ -1094,7 +1176,7 @@
         var po = pendingOpen;
         pendingOpen = null;
         if (po.ask) window.AIChat.ask(po.ask); else open();
-      }
+      } else autoOpen();
     })
     .catch(function () {});
 })();

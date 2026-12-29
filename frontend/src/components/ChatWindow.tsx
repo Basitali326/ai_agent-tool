@@ -41,7 +41,7 @@ export default function ChatWindow({
                 </ul>
               ) : null,
             )}
-            <Bubble role={m.role} color={color}>{m.content}</Bubble>
+            <Bubble role={m.role} color={color}>{withBold(m.content)}</Bubble>
             {m.cards?.map((c, j) => (c.type === "preorder" ? <PreOrderBox key={j} p={c} /> : null))}
             {!!m.cards?.some((c) => c.type === "product" || c.type === "media") && <Cards cards={m.cards} shopDomain={shopDomain} />}
             {renderActions && m.role === "assistant" && renderActions(m)}
@@ -52,6 +52,11 @@ export default function ChatWindow({
       {footer}
     </div>
   );
+}
+
+/** Shows **bold** as bold, like the storefront widget. */
+function withBold(text: string) {
+  return text.split(/\*\*([^*\n]+)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
 }
 
 function Bubble({ role, color, children }: { role: string; color: string; children: React.ReactNode }) {
@@ -112,9 +117,9 @@ function Cards({ cards, shopDomain }: { cards: ChatCard[]; shopDomain?: string }
             {c.kind === "VIDEO" ? (
               <video src={c.url} controls muted playsInline className="h-28 w-full bg-slate-100 object-cover" />
             ) : (
-              <img src={c.url} alt={c.productTitle} loading="lazy" className="h-28 w-full object-cover" />
+              <img src={c.url} alt={c.title ? `${c.productTitle}: ${c.title}` : c.productTitle} loading="lazy" className="h-28 w-full object-cover" />
             )}
-            <div className="p-2">{c.productTitle}</div>
+            <div className="p-2">{c.title ?? c.productTitle}{c.ai && <span className="block text-slate-500">AI preview</span>}</div>
           </div>
         ),
       )}

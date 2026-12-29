@@ -7,6 +7,7 @@ import { useCan } from "@/lib/useAuth";
 import type { Need } from "@/lib/types";
 import { Alert, PageHeader, PageSkeleton } from "@/components/ui";
 import Pagination from "@/components/Pagination";
+import MediaRequests from "@/components/media/MediaRequests";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { filterNeeds, needCategories } from "@/lib/needs";
 
@@ -137,6 +138,7 @@ export default function Needs() {
         {can("needs.create") && <button className="btn-primary shrink-0" onClick={() => setEditing("new")}>Add need</button>}
       </PageHeader>
       <Alert msg={error} />
+      <MediaRequests />
       {editing === "new" && (
         <div className="card mb-6">
           <NeedForm initial={EMPTY} busy={busy} onSave={(d) => save(null, d)} onCancel={() => setEditing(null)} />

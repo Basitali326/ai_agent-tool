@@ -17,7 +17,7 @@ export type Asset = {
   product?: { title: string; handle?: string }; store?: { name: string }; reactions?: Reactions;
   needId?: string | null; keyword?: string | null; need?: { label: string } | null;
   /** The approved image / video Noor shows for its need. */
-  isMain?: boolean; reviewNote?: string;
+  isMain?: boolean; previewAt?: string | null; reviewNote?: string;
   /** Prompt for the next version (improved on reject, or edited by hand). Empty = same as `prompt`. */
   nextPrompt?: string;
   /** How it was made; `baseAssetId` is the image version it was edited from. */
@@ -31,7 +31,7 @@ export type FeedbackRow = {
 };
 export type ChatCard =
   | { type: "product"; id: string; title: string; handle: string; price: string | null; imageUrl: string | null }
-  | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string }
+  | { type: "media"; kind: "IMAGE" | "VIDEO"; url: string; productTitle: string; title?: string; ai?: boolean; making?: boolean }
   | { type: "steps"; items: string[] }
   | PreOrderCard;
 export type PreOrderCard = {
@@ -48,7 +48,7 @@ export type ChatMsg = {
 };
 export type Design = {
   background: string; surface: string; text: string; font: "theme" | "serif" | "sans"; radius: number; width: number;
-  position: "right" | "left"; launcher: "icon" | "label" | "orb" | "hidden"; launcherLabel: string; logoUrl?: string; productPagesOnly: boolean;
+  position: "right" | "left"; launcher: "icon" | "label" | "orb" | "hidden"; launcherLabel: string; logoUrl?: string; productPagesOnly: boolean; autoOpen?: boolean;
   subtitle: string; placeholder: string; arabic: boolean; nameAr: string; greetingAr: string; subtitleAr: string; placeholderAr: string;
   showQuestions: boolean; showMedia: boolean; mediaHeading: string; mediaHeadingAr: string; showFeedback: boolean;
 };

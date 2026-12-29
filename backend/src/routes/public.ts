@@ -8,6 +8,9 @@ import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
 import { sendStored } from "../lib/files.js";
 import { chat } from "../lib/chat.js";
+import { advance } from "../lib/jobs.js";
+import { shownToShoppers } from "../lib/needMedia.js";
+import { SHOPPERS } from "../lib/quota.js";
 import { readDesign } from "../lib/design.js";
 import { env } from "../lib/env.js";
 import { audioExt } from "../lib/groq.js";
@@ -29,10 +32,12 @@ publicApi.get("/widget.js", (_req, res) => {
   });
 });
 
-/** Approved media only; anything else is a 404. */
+/** Approved media, and AI previews that passed the check; anything else is a 404. */
 publicApi.get("/media/:id", ah(async (req, res) => {
-  const a = await db.asset.findUnique({ where: { id: String(req.params.id) } });
-  if (!a?.filePath || a.status !== "APPROVED") throw new HttpError(404, "Not found");
+  const a = await db.asset.findFirst({ where: { id: String(req.params.id), ...shownToShoppers } });
+  if (!a?.filePath) throw new HttpError(404, "Not found");
+  // A preview can be rejected at any time, so it is not cached.
+  if (a.status !== "APPROVED") return sendStored(res, a.filePath, "no-store");
   // Browsers keep it a day; the CDN keeps it an hour so an unpublished item disappears soon.
   sendStored(res, a.filePath, "public, max-age=86400, s-maxage=3600, stale-while-revalidate=600");
 }));
@@ -75,6 +80,7 @@ publicApi.options("/chat/:key/config", withBot);
 publicApi.options("/chat/:key/product/:handle", withBot);
 publicApi.options("/chat/:key/feedback", withBot);
 publicApi.options("/chat/:key/transcribe", withBot);
+publicApi.options("/chat/:key/preview/:id", withBot);
 publicApi.options("/chat/:key/preorder/confirm", withBot);
 publicApi.options("/chat/:key/preorder", withStore);
 
@@ -132,7 +138,7 @@ publicApi.post("/chat/:key/feedback", feedbackLimiter, withBot, ah(async (req, r
     .refine((v) => !!v.assetId !== !!v.messageId, "Send assetId or messageId")
     .parse(req.body);
   if (b.assetId) {
-    const a = await db.asset.findFirst({ where: { id: b.assetId, storeId: bot.storeId, status: "APPROVED" }, select: { id: true } });
+    const a = await db.asset.findFirst({ where: { id: b.assetId, storeId: bot.storeId, ...shownToShoppers }, select: { id: true } });
     if (!a) throw new HttpError(404, "Not found");
   } else {
     const m = await db.chatMessage.findFirst({
@@ -151,6 +157,20 @@ publicApi.post("/chat/:key/feedback", feedbackLimiter, withBot, ah(async (req, r
     await db.feedback.create({ data: { storeId: bot.storeId, visitorId: b.visitorId, reaction: b.reaction, ...target } });
   }
   res.json({ ok: true });
+}));
+
+const previewLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+
+/** The widget asks this every few seconds while an AI preview is being made: making, ready or none. */
+publicApi.get("/chat/:key/preview/:id", previewLimiter, withBot, ah(async (req, res) => {
+  const bot: Bot = res.locals.bot;
+  const id = String(req.params.id);
+  let a = await db.asset.findFirst({ where: { id, storeId: bot.storeId, createdById: SHOPPERS }, select: { status: true, previewAt: true } });
+  if (a && (a.status === "QUEUED" || a.status === "GENERATING")) a = await advance(id); // restarts a lost job
+  const making = a?.status === "QUEUED" || a?.status === "GENERATING";
+  const ready = a?.status === "APPROVED" || (a?.status === "PENDING" && !!a.previewAt);
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ state: making ? "making" : ready ? "ready" : "none" });
 }));
 
 const limiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
