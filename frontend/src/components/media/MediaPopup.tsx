@@ -3,7 +3,7 @@
 // reject. Everything else (chat title, review note, file, delete) is under "More options".
 import { useEffect, useRef, useState } from "react";
 import type { Asset } from "@/lib/types";
-import { fileUrl, isMaking, noun, useVideoOn, type AssetActions } from "@/lib/media";
+import { fileUrl, isMaking, noun, promptOf, useVideoOn, type AssetActions } from "@/lib/media";
 import { useCan } from "@/lib/useAuth";
 import StatusBadge from "./StatusBadge";
 
@@ -11,7 +11,7 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
   const ref = useRef<HTMLDialogElement>(null);
   const [a, setA] = useState(asset);
   const [title, setTitle] = useState(asset.title);
-  const [prompt, setPrompt] = useState(asset.source === "AI" ? asset.prompt : "");
+  const [prompt, setPrompt] = useState(promptOf(asset));
   const [note, setNote] = useState(asset.reviewNote ?? "");
 
   useEffect(() => {
@@ -19,20 +19,24 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
   }, []);
   // Follow outside updates (polling) of the same item.
   useEffect(() => setA(asset), [asset]);
+  // A reject or an improve changes the saved prompt and note: show them.
+  const saved = promptOf(a);
+  useEffect(() => setPrompt(saved), [saved]);
+  useEffect(() => setNote(a.reviewNote ?? ""), [a.reviewNote]);
 
   const can = useCan();
   const canEdit = can("media.edit");
   const canApprove = can("media.approve");
   const busy = act.busy === a.id;
   const ai = a.source === "AI";
-  // An upload's saved prompt is only its title or file name, so it is neither shown nor saved here.
-  const promptEdited = ai && prompt !== a.prompt;
-  const edited = title !== a.title || promptEdited || note !== (a.reviewNote ?? "");
+  const rejected = a.status === "REJECTED";
+  const promptEdited = prompt !== saved;
+  const detailsEdited = title !== a.title || note !== (a.reviewNote ?? "");
   // Images (AI or uploaded) are edited into a new version; videos are made again from the prompt.
   const videoOn = useVideoOn();
   const canRemake = can("media.generate") && (a.kind === "IMAGE" ? !!a.filePath : ai && videoOn);
   const keep = (out: Asset | null) => out && setA((cur) => ({ ...cur, ...out }));
-  const saveEdits = async () => keep(await act.save(a, { title, reviewNote: note, ...(promptEdited && { prompt }) }));
+  const saveEdits = async () => keep(await act.save(a, { title, reviewNote: note, ...(promptEdited && { nextPrompt: ai && prompt.trim() === a.prompt ? "" : prompt.trim() }) }));
 
   return (
     <dialog
@@ -64,29 +68,45 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
           </div>
 
           <div className="flex-1 space-y-4 p-4">
-            {ai || canRemake ? (
-              <div>
-                <label htmlFor="mp-prompt" className="label">{ai ? "Prompt" : "Prompt for a new version"}</label>
-                {!ai && <p className="mb-2 text-xs text-slate-500">This {noun(a)} was uploaded, so it has no prompt.</p>}
-                <textarea
-                  id="mp-prompt"
-                  rows={8}
-                  className="input text-sm"
-                  maxLength={4000}
-                  placeholder={ai ? undefined : "Write what to change"}
-                  readOnly={!canEdit && !canRemake}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                />
-                {canRemake && (
-                  <button className="btn-ghost mt-2 w-full" disabled={busy || prompt.trim().length < 3} onClick={() => act.regenerate(a, prompt.trim())}>
-                    ↻ Make a new version{promptEdited ? " with this prompt" : ""}
-                  </button>
-                )}
+            {rejected && a.reviewNote && (
+              <div className="rounded-lg bg-slate-100 p-3 text-sm text-slate-700">
+                <p className="font-medium">Why it was rejected</p>
+                <p className="mt-0.5 break-words">{a.reviewNote}</p>
               </div>
-            ) : (
-              <p className="text-sm text-slate-500">This {noun(a)} was uploaded, so it has no prompt.</p>
             )}
+            <div>
+              <label htmlFor="mp-prompt" className="label">{rejected && a.nextPrompt ? "Improved prompt" : ai && !a.nextPrompt ? "Prompt" : "Prompt for the next version"}</label>
+              {!ai && <p className="mb-2 text-xs text-slate-500">This {noun(a)} was uploaded, so it was not made from a prompt.</p>}
+              <textarea
+                id="mp-prompt"
+                rows={8}
+                className="input text-sm"
+                maxLength={4000}
+                placeholder={ai ? undefined : "Write what the next version should show"}
+                readOnly={!canEdit && !canRemake}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+              />
+              {promptEdited && canEdit && (
+                <button className="btn-ghost mt-2 w-full" disabled={busy} onClick={saveEdits}>Save prompt</button>
+              )}
+              {rejected && canApprove && a.reviewNote && !a.nextPrompt && (
+                <button className="btn-ghost mt-2 w-full" disabled={busy} onClick={async () => keep(await act.improve(a))}>
+                  {busy ? "Working…" : "✦ Improve the prompt from the comment"}
+                </button>
+              )}
+              {canRemake && (
+                <button className="btn-ghost mt-2 w-full" disabled={busy || prompt.trim().length < 3} onClick={() => act.regenerate(a, prompt.trim())}>
+                  ↻ Make a new version{promptEdited || a.nextPrompt ? " with this prompt" : ""}
+                </button>
+              )}
+              {ai && a.nextPrompt && (
+                <details className="mt-3 text-xs text-slate-600">
+                  <summary className="cursor-pointer font-medium">Prompt this {noun(a)} was made with</summary>
+                  <p className="mt-1 whitespace-pre-wrap break-words">{a.prompt}</p>
+                </details>
+              )}
+            </div>
             <details className="border-t border-slate-100 pt-3">
               <summary className="cursor-pointer text-sm font-medium text-slate-600">More options</summary>
               <div className="mt-3 space-y-4">
@@ -141,7 +161,7 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
             {canApprove && a.status === "APPROVED" && (
               <button className="btn-ghost" disabled={busy} onClick={async () => keep(await act.unpublish(a))}>Unpublish</button>
             )}
-            {edited && canEdit && <button className="btn-ghost" disabled={busy} onClick={saveEdits}>Save changes</button>}
+            {detailsEdited && canEdit && <button className="btn-ghost" disabled={busy} onClick={saveEdits}>Save changes</button>}
           </div>
         </div>
       </div>

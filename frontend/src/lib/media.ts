@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import type { Asset } from "./types";
 import { useConfirm } from "@/components/ConfirmDialog";
+import { useRejectBox } from "@/components/media/RejectDialog";
 
 export const fileUrl = (a: Pick<Asset, "id">) => `/api/assets/${a.id}/file`;
 export const isMaking = (a: Pick<Asset, "status">) => a.status === "QUEUED" || a.status === "GENERATING";
@@ -17,7 +18,10 @@ export function useVideoOn() {
   return q.data?.video ?? false;
 }
 
-export type Edit = { title?: string; prompt?: string; reviewNote?: string };
+export type Edit = { title?: string; nextPrompt?: string; reviewNote?: string };
+
+/** The prompt a new version starts from. An upload's own `prompt` is only its title or file name. */
+export const promptOf = (a: Pick<Asset, "source" | "prompt" | "nextPrompt">) => a.nextPrompt || (a.source === "AI" ? a.prompt : "");
 
 /** A need item's version number, from its keyword (`…-image` is v1, `…-image-3` is v3). */
 export function versionOf(a: Pick<Asset, "keyword">) {
@@ -32,6 +36,7 @@ export type AssetActions = ReturnType<typeof useAssetActions>;
  */
 export function useAssetActions(onChanged: () => unknown) {
   const confirm = useConfirm();
+  const rejectBox = useRejectBox();
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState({ text: "", ok: false });
 
@@ -67,7 +72,13 @@ export function useAssetActions(onChanged: () => unknown) {
         () => post(`/assets/${a.id}/approve`, { note, main }),
         a.needId ? (main ? "Approved. Shoppers now see this version." : `Approved for "${a.need?.label ?? "its need"}".`) : "Approved and published to Shopify and the chat.",
       ),
-    reject: (a: Asset, note?: string) => run(a, () => post(`/assets/${a.id}/reject`, { note }), "Rejected."),
+    /** Opens the reject box (reason, comment, improved prompt); a note already typed is carried into it. */
+    async reject(a: Asset, note?: string) {
+      const out = await rejectBox(a, note !== a.reviewNote ? note : "");
+      return out ? run(a, async () => out, out.nextPrompt ? "Rejected. The improved prompt is saved with it." : "Rejected.") : null;
+    },
+    /** Rewrites a rejected item's prompt from its review note (when that failed on reject). */
+    improve: (a: Asset) => run(a, () => post(`/assets/${a.id}/improve-prompt`), "The prompt is improved from the comment."),
     makeMain: (a: Asset) => run(a, () => post(`/assets/${a.id}/main`), `Shoppers now see this ${noun(a)}.`),
     save: (a: Asset, edit: Edit) => run(a, () => api<Asset>(`/assets/${a.id}`, { method: "PATCH", json: edit }), "Saved."),
     async unpublish(a: Asset) {
@@ -91,12 +102,14 @@ export function useAssetActions(onChanged: () => unknown) {
       return !!done;
     },
     async regenerate(a: Asset, prompt?: string) {
+      // A rejected image is not edited: its mistakes would stay. It starts again from the product photo.
+      const edit = a.kind === "IMAGE" && a.status !== "REJECTED";
       const ok = await confirm({
         title: `Make a new version of this ${noun(a)}?`,
-        body: `${a.kind === "IMAGE" ? "The AI edits this image" : "A new video is made"}${prompt && prompt !== a.prompt ? " with your prompt" : ""}, and the new version waits for approval. This one is kept. It uses AI credits and counts towards today's limit.`,
+        body: `${edit ? "The AI edits this image" : `A new ${noun(a)} is made`}${prompt && prompt !== a.prompt ? " with your prompt" : ""}${edit ? "" : ", starting from the product photo"}, and the new version waits for approval. This one is kept. It uses AI credits and counts towards today's limit.`,
         confirmLabel: "Make new version",
       });
-      return ok ? run(a, () => post(`/generate/${a.id}/regenerate`, prompt ? { prompt } : {}), `New version queued. It shows here when it is ready.`) : null;
+      return ok ? run(a, () => post(`/generate/${a.id}/regenerate`, { edit, ...(prompt && { prompt }) }), `New version queued. It shows here when it is ready.`) : null;
     },
   };
 }

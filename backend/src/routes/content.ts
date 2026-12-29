@@ -62,7 +62,7 @@ content.get("/products", can("content.view"), ah(async (req, res) => {
 const assetSelect = {
   id: true, kind: true, status: true, title: true, keyword: true, needId: true, source: true, prompt: true,
   filePath: true, error: true, shopifyMediaId: true, createdAt: true, productId: true, model: true,
-  isMain: true, reviewNote: true, jobInput: true, need: { select: { label: true } },
+  isMain: true, reviewNote: true, nextPrompt: true, jobInput: true, need: { select: { label: true } },
 } as const;
 
 const ORDER: Record<string, number> = { APPROVED: 0, PENDING: 1, GENERATING: 2, QUEUED: 2, REJECTED: 3, FAILED: 4 };

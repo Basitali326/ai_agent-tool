@@ -122,6 +122,7 @@ model Asset {
   need           Need?     @relation(fields: [needId], references: [id], onDelete: SetNull)
   isMain         Boolean   @default(false) // the one image / video Noor shows for this product + need
   reviewNote     String    @default("") // the reviewer's note on approve / reject
+  nextPrompt     String    @default("") // prompt for the next version: improved on reject or edited by hand; empty = same as prompt
   createdById    String? // who asked for it (daily quota refunds)
   jobInput       Json? // queued generation settings: size, seconds, useProductImage
   lockedAt       DateTime? // when a worker took the queued job

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { Asset, MediaFile, NeedMedia } from "@/lib/types";
 import { ACCEPT, maxMb, uploadAsset, type UploadMode } from "@/lib/upload";
-import { fileUrl, isMaking, useAssetActions, useVideoOn, versionOf } from "@/lib/media";
+import { fileUrl, isMaking, promptOf, useAssetActions, useVideoOn, versionOf } from "@/lib/media";
 import LibraryPicker from "@/components/LibraryPicker";
 import StatusBadge from "./StatusBadge";
 import { MediaThumb } from "./MediaCard";
@@ -33,6 +33,8 @@ const oldestFirst = (list: Asset[]) => [...list].sort((x, y) => (versionOf(x) ??
 
 /** Where a new version starts: the selected image, the product photo, or the need's main image. */
 function defaultBase(kind: Kind, selected: Asset | undefined, product: Product): Base {
+  // A rejected image is not edited: its mistakes would stay.
+  if (selected?.status === "REJECTED" && product.imageUrl) return "product";
   if (kind === "IMAGE" && selected?.filePath) return "version";
   return product.imageUrl ? "product" : "none";
 }
@@ -79,15 +81,16 @@ export default function NeedStudio({
     ref.current?.showModal();
   }, []);
 
-  // A new selection fills the form from that version (or from the need when there is none yet).
+  const startPrompt = (selected && promptOf(selected)) || need.prompts[kind];
+  // A new selection, or a prompt improved on reject, fills the form from that version (or from the need when there is none yet).
   useEffect(() => {
-    setPrompt(selected?.source === "AI" ? selected.prompt : need.prompts[kind]);
+    setPrompt(startPrompt);
     setBase(defaultBase(kind, selected, product));
     setTitle(selected?.title ?? "");
     setNote(selected?.reviewNote ?? "");
     // Only when the selection or tab changes, not on every poll of the same item.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, kind]);
+  }, [selectedId, kind, selected?.nextPrompt]);
 
   function switchKind(k: Kind) {
     if (k === kind) return;
@@ -304,13 +307,13 @@ export default function NeedStudio({
               <div>
                 <div className="flex items-baseline justify-between">
                   <label htmlFor="studio-prompt" className="label">Prompt for {nextLabel}</label>
-                  {selected?.source === "AI" && prompt !== selected.prompt && (
-                    <button type="button" className="text-xs text-slate-500 underline" onClick={() => setPrompt(selected.prompt)}>Undo changes</button>
+                  {selected && prompt !== startPrompt && (
+                    <button type="button" className="text-xs text-slate-500 underline" onClick={() => setPrompt(startPrompt)}>Undo changes</button>
                   )}
                 </div>
                 <textarea id="studio-prompt" rows={7} maxLength={4000} className="input text-sm" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
                 <p className="mt-1 text-xs text-slate-500">
-                  {selected?.source === "AI" ? `This is the prompt of ${label(selected, versions)}.` : "This is the need's starting prompt."} Add or remove words, then make a new version. The others are kept.
+                  {selected?.nextPrompt ? `This is the improved prompt saved with ${label(selected, versions)}.` : selected?.source === "AI" ? `This is the prompt of ${label(selected, versions)}.` : "This is the need's starting prompt."} Add or remove words, then make a new version. The others are kept.
                 </p>
               </div>
 
@@ -345,6 +348,9 @@ export default function NeedStudio({
                       <option value="12">12 seconds</option>
                     </select>
                   </label>
+                )}
+                {selected && canEdit && prompt.trim() !== startPrompt && (
+                  <button className="btn-ghost" disabled={working} onClick={() => act.save(selected, { nextPrompt: prompt.trim() === selected.prompt ? "" : prompt.trim() })}>Save prompt</button>
                 )}
                 <button className="btn-primary flex-1" disabled={working || !!blocked || prompt.trim().length < 3} onClick={generate}>
                   {busy === "gen" ? "Queuing…" : `Generate ${nextLabel}`}
