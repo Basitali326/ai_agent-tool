@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { Asset, MediaFile, NeedMedia } from "@/lib/types";
 import { ACCEPT, maxMb, uploadAsset, type UploadMode } from "@/lib/upload";
-import { fileUrl, isMaking, useAssetActions, versionOf } from "@/lib/media";
+import { fileUrl, isMaking, useAssetActions, useVideoOn, versionOf } from "@/lib/media";
 import LibraryPicker from "@/components/LibraryPicker";
 import StatusBadge from "./StatusBadge";
 import { MediaThumb } from "./MediaCard";
@@ -115,7 +115,8 @@ export default function NeedStudio({
   const blocked = making ? `A ${kind === "VIDEO" ? "video" : "image"} is being made. Make the next one when it is done.` : full ? `This need holds ${perNeed} ${kind === "VIDEO" ? "videos" : "images"}. Reject or delete one to make room.` : "";
   const needImage = need.images.find((a) => a.isMain) ?? need.images.find((a) => a.status === "APPROVED");
   const can = useCan();
-  const canGenerate = can("media.generate");
+  const videoOn = useVideoOn();
+  const canGenerate = can("media.generate") && (kind === "IMAGE" || videoOn);
   const canUpload = can("media.upload");
   const canApprove = can("media.approve");
   const canEdit = can("media.edit");
@@ -223,7 +224,7 @@ export default function NeedStudio({
               {!selected ? (
                 <div className="absolute inset-0 m-auto h-fit max-w-sm p-8 text-center text-slate-300">
                   <p className="text-base font-medium text-white">No {kind === "VIDEO" ? "video" : "image"} for this need yet</p>
-                  <p className="mt-2 text-sm">The prompt on the right is ready. Generate v1, or upload a file or pick one from the Library.</p>
+                  <p className="mt-2 text-sm">{canGenerate ? "The prompt on the right is ready. Generate v1, or upload a file or pick one from the Library." : canUpload ? "Upload a file or pick one from the Library." : "Nothing has been added yet."}</p>
                 </div>
               ) : !selected.filePath ? (
                 <div className="absolute inset-0 m-auto h-fit p-8 text-center text-sm text-slate-300">
@@ -279,7 +280,7 @@ export default function NeedStudio({
                     </button>
                   </li>
                 ))}
-                {!full && !making && (
+                {canGenerate && !full && !making && (
                   <li className="shrink-0">
                     <button
                       type="button"
@@ -372,7 +373,7 @@ export default function NeedStudio({
               </div>
               )}
               <p className="text-xs text-slate-500">
-                {blocked || `AI versions use credits and count towards today's limit.${uploadMode ? ` Uploads up to ${maxMb(uploadMode, kind)} MB.` : ""}`}
+                {blocked || `${canGenerate ? "AI versions use credits and count towards today's limit." : kind === "VIDEO" && !videoOn ? "Making videos with AI is switched off for now." : ""}${uploadMode ? ` Uploads up to ${maxMb(uploadMode, kind)} MB.` : ""}`}
               </p>
             </div>
             )}

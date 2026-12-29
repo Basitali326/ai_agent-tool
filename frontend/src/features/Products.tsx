@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { useVideoOn } from "@/lib/media";
 import type { Asset, CatalogProduct, Paged, Store } from "@/lib/types";
 import { Alert, Badge, PageHeader, PageSkeleton, useLoad } from "@/components/ui";
 import AssetGrid from "@/components/AssetGrid";
@@ -17,6 +18,7 @@ export default function Products() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
+  const videoOn = useVideoOn();
 
   // Debounce the search box.
   useEffect(() => {
@@ -96,7 +98,7 @@ export default function Products() {
                 <p className="text-xs text-slate-500">{p.questionCount ? `${p.questionCount} chat question${p.questionCount > 1 ? "s" : ""}` : "Default chat questions"}</p>
                 <div className="mt-auto flex gap-2">
                   <Link className="btn-ghost flex-1 px-2" href={`/images?store=${storeId}&product=${encodeURIComponent(p.id)}`}>Generate image</Link>
-                  <Link className="btn-ghost flex-1 px-2" href={`/videos?store=${storeId}&product=${encodeURIComponent(p.id)}`}>Generate video</Link>
+                  {videoOn && <Link className="btn-ghost flex-1 px-2" href={`/videos?store=${storeId}&product=${encodeURIComponent(p.id)}`}>Generate video</Link>}
                 </div>
               </div>
             ))}

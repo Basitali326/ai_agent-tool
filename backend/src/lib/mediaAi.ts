@@ -181,8 +181,16 @@ type Interaction = {
   output_video?: { data?: string; uri?: string };
 };
 
+/** AI videos are off unless VIDEO_GENERATION=on. Existing videos, uploads and running jobs are not affected. */
+export const videoGenerationOn = () => (process.env.VIDEO_GENERATION ?? "").trim().toLowerCase() === "on";
+
+export function requireVideoGeneration() {
+  if (!videoGenerationOn()) throw new HttpError(403, "Making AI videos is switched off for now");
+}
+
 /** Starts a video. Returns the job id to poll with videoStatus(). */
 export async function startVideo(opts: { prompt: string; seconds: number; shape: VideoShape; image?: ImageSource | null }): Promise<string> {
+  requireVideoGeneration();
   if (mediaProvider() === "openai") {
     const job = await openai().videos.create({
       model: env.videoModel, prompt: opts.prompt, seconds: String(opts.seconds) as "4" | "8" | "12", size: opts.shape,

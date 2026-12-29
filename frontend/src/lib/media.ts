@@ -11,6 +11,12 @@ export const fileUrl = (a: Pick<Asset, "id">) => `/api/assets/${a.id}/file`;
 export const isMaking = (a: Pick<Asset, "status">) => a.status === "QUEUED" || a.status === "GENERATING";
 export const noun = (a: Pick<Asset, "kind">) => (a.kind === "VIDEO" ? "video" : "image");
 
+/** Whether AI videos can be made now (VIDEO_GENERATION on the API). False until known, so no button shows by mistake. */
+export function useVideoOn() {
+  const q = useQuery({ queryKey: ["generate-options"], queryFn: () => api<{ video: boolean }>("/generate/options"), staleTime: 5 * 60_000 });
+  return q.data?.video ?? false;
+}
+
 export type Edit = { title?: string; prompt?: string; reviewNote?: string };
 
 /** A need item's version number, from its keyword (`…-image` is v1, `…-image-3` is v3). */

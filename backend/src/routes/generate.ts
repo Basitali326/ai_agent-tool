@@ -8,7 +8,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { db } from "../lib/db.js";
 import { ah, HttpError } from "../lib/http.js";
-import { imageModelName, videoModelName } from "../lib/mediaAi.js";
+import { imageModelName, requireVideoGeneration, videoGenerationOn, videoModelName } from "../lib/mediaAi.js";
 import { claimKeyword, keywordTaken, needPrompt } from "../lib/needs.js";
 import { advance, enqueue, type JobInput } from "../lib/jobs.js";
 import { giveBackQuota, quotaToday, takeQuota } from "../lib/quota.js";
@@ -79,6 +79,7 @@ type Start = {
 
 /** The shared path for new, need and regenerated items: rules, daily cap, then the queue. */
 async function start(req: Request, s: Start) {
+  if (s.kind === "VIDEO") requireVideoGeneration();
   const product = await productFor(s.storeId, s.productId);
   s.input.baseAssetId = await checkBase(s.input.baseAssetId, product.id);
   const { keyword, need } = await claimKeyword(product.id, s.needId, s.kind);
@@ -155,6 +156,11 @@ generate.post("/video/:id/refresh", can("media.view", "content.view"), ah(async 
   const a = await advance(String(req.params.id));
   if (!a) throw new HttpError(404, "Item not found");
   res.json(a);
+}));
+
+/** What the portal can make now, so it only shows buttons that work. */
+generate.get("/options", can("media.view", "content.view"), ah(async (_req, res) => {
+  res.json({ video: videoGenerationOn() });
 }));
 
 /** Today's generations and uploads against the daily caps. */

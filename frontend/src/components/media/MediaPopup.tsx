@@ -3,7 +3,7 @@
 // reject. Everything else (chat title, review note, file, delete) is under "More options".
 import { useEffect, useRef, useState } from "react";
 import type { Asset } from "@/lib/types";
-import { fileUrl, isMaking, noun, type AssetActions } from "@/lib/media";
+import { fileUrl, isMaking, noun, useVideoOn, type AssetActions } from "@/lib/media";
 import { useCan } from "@/lib/useAuth";
 import StatusBadge from "./StatusBadge";
 
@@ -29,7 +29,8 @@ export default function MediaPopup({ asset, act, onClose }: { asset: Asset; act:
   const promptEdited = ai && prompt !== a.prompt;
   const edited = title !== a.title || promptEdited || note !== (a.reviewNote ?? "");
   // Images (AI or uploaded) are edited into a new version; videos are made again from the prompt.
-  const canRemake = can("media.generate") && (a.kind === "IMAGE" ? !!a.filePath : ai);
+  const videoOn = useVideoOn();
+  const canRemake = can("media.generate") && (a.kind === "IMAGE" ? !!a.filePath : ai && videoOn);
   const keep = (out: Asset | null) => out && setA((cur) => ({ ...cur, ...out }));
   const saveEdits = async () => keep(await act.save(a, { title, reviewNote: note, ...(promptEdited && { prompt }) }));
 

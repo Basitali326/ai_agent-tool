@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
+import { useVideoOn } from "@/lib/media";
 import { useCan } from "@/lib/useAuth";
 import type { Asset, Product } from "@/lib/types";
 import { Alert, PageHeader } from "@/components/ui";
@@ -13,7 +14,8 @@ export default function Videos() {
   const [sel, setSel] = useState<{ storeId: string; product: Product | null }>({ storeId: "", product: null });
   const can = useCan();
   const canUpload = can("media.upload");
-  const canGenerate = can("media.generate");
+  const videoOn = useVideoOn();
+  const canGenerate = can("media.generate") && videoOn;
   const [picked, setTab] = useState<"upload" | "ai">("upload");
   // Only the ways of adding media this role has.
   const tab = canUpload && canGenerate ? picked : canUpload ? "upload" : "ai";
@@ -45,16 +47,19 @@ export default function Videos() {
 
   return (
     <>
-      <PageHeader title="Video studio" sub="Your video library per product: upload how-to-wear clips or generate them with AI. Approved videos show on the Shopify product and in the chat." />
+      <PageHeader title="Video studio" sub="Your video library per product. Approved videos show on the Shopify product and in the chat." />
       <Alert msg={error} />
       <div className="card mb-8 space-y-5">
         <StoreProductPicker onChange={onPick} />
         <div>
           {canUpload && canGenerate && <SourceTabs value={tab} onChange={setTab} />}
           {!canUpload && !canGenerate ? (
-            <p className="text-sm text-slate-500">Your role can view media here but not add it.</p>
+            <p className="text-sm text-slate-500">You can view videos here but not add them.</p>
           ) : tab === "upload" ? (
-            <MediaUpload kind="VIDEO" storeId={sel.storeId} productId={sel.product?.id} onDone={() => setRefresh((r) => r + 1)} />
+            <>
+              <MediaUpload kind="VIDEO" storeId={sel.storeId} productId={sel.product?.id} onDone={() => setRefresh((r) => r + 1)} />
+              {!videoOn && <p className="mt-3 text-xs text-slate-500">Making videos with AI is switched off for now.</p>}
+            </>
           ) : (
             <form onSubmit={generate} className="space-y-4">
               <div>
