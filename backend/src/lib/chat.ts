@@ -498,7 +498,8 @@ async function showMedia(storeId: string, productId: string, ask: Ask, cards: Ca
       }
     }
     const main = picked[0];
-    if (pickMedia([main], approved, product.id)) return parts.join(" ");
+    if (pickMedia([main], approved, product.id))
+      return `${parts.join(" ")} The shopper is still looking: end with a question about the wearer or about seeing something else, and don't mention ordering, a request, a pre-order or sizes unless they asked.`;
     if (opts.fromShopper) await noteMissing({ storeId, productId: product.id, need: main, words: ask.other || main.label });
     const preview = opts.fromShopper ? await previewFor({ storeId, productId: product.id, needId: main.id, visitorId: opts.visitorId }) : null;
     if (preview) {
