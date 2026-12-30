@@ -7,6 +7,7 @@
 //     approving makes it the saved photo, rejecting takes it away from shoppers;
 //  3. else, other pieces that have it, offered by name.
 // The shopper's own words never go into an AI prompt: only a need from the Needs list can start an image.
+import { plainNeed } from "./device.js";
 import { db } from "./db.js";
 import { imageModelName } from "./mediaAi.js";
 import { activeNeeds, claimKeyword, madeFor, MAKING, needPrompt } from "./needs.js";
@@ -128,7 +129,7 @@ export async function ownData(storeId: string, pageProduct: Titled | null, lines
   // Pieces without saved media are left out, and the list is capped so the prompt stays short.
   const withMedia = products.filter((p) => p.assets.length);
   const first = withMedia.filter((p) => p.id === current?.id);
-  return needsBrief(needs, [...first, ...withMedia.filter((p) => p.id !== current?.id)].slice(0, 20), current);
+  return needsBrief(needs.map(plainNeed), [...first, ...withMedia.filter((p) => p.id !== current?.id)].slice(0, 20), current);
 }
 
 /** Shopper words kept for the team: short, on one line, without phone numbers or email addresses. */

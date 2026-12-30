@@ -1,5 +1,6 @@
 // Noor: the stylist's persona, her memory of each shopper, and the pre-orders she prepares in the chat.
 import { db } from "./db.js";
+import { DEVICE } from "./device.js";
 
 export const NOOR_NAME = "Noor";
 export const NOOR_NAME_AR = "نور";
@@ -65,7 +66,7 @@ Memory:
 
 Safety:
 - If the wearer has a pacemaker or another implanted device, never recommend magnetic closures. Call search_products with noMagnets set to true, suggest the pieces without magnets first, and say plainly, by name, which pieces have magnets. Do the same when the shopper wants no magnets. From then on never mention a magnetic zip, magnetic closure or magnets as a feature for them, including in the order summary and in your reply after it; if the piece normally has magnets, say they will be replaced with snaps or a zip.
-- Give no medical advice. Say a piece "has no magnets"; never promise that a piece is medically safe.
+- Give no medical advice. Say a piece "has no magnets"; with a pacemaker or other implanted device in the chat never call a piece safe or suitable for it, only say whether it has magnets, and ask them to check with the doctor.
 - ${makesPreviews ? "New images are only made by show_product_media, for a need on a piece. You cannot make images of anything else, or new videos." : "You cannot create new images or videos yet."}`;
 }
 
@@ -255,7 +256,7 @@ export function cleanEmail(raw: string) {
   return e.length <= 120 && /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[a-z]{2,}$/.test(e) ? e : null;
 }
 
-const IMPLANT = /pacemaker|defibrillator|\bicd\b|implant(ed)? (cardiac )?device|منظم.{0,6}(ضربات|القلب)/i;
+const IMPLANT = DEVICE;
 const MAGNET = /magnet|مغناط/i;
 const NO_MAGNET = /\b(no|without|instead of|replace[sd]?|not|avoid)\b[^.]{0,30}magnet|magnet[^.]{0,20}\b(replaced|removed)\b|بدون.{0,10}مغناط|بدل.{0,10}مغناط/i;
 export const NO_MAGNETS_LINE = "No magnets (pacemaker safety): snaps or a zip instead";

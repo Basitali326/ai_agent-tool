@@ -8,6 +8,7 @@ import { openai } from "./openai.js";
 import { anthropic, Anthropic } from "./anthropic.js";
 import { confirmPreorder, loadMemory, memoryText, noorPersona, orderNumber, preorderCard, preparePreorder, remember, sentRequests, yesNote, type PreOrderCard } from "./noor.js";
 import { keywords, searchKnowledge } from "./knowledge.js";
+import { DEVICE, guardDevice, plainNeed } from "./device.js";
 import { activeNeeds, madeFor, matchNeeds } from "./needs.js";
 import { noteMissing, otherPieces, pickMedia, pieceNamed, ownData, previewFor, shopperGenerationOn } from "./needMedia.js";
 import { ApiError as GeminiError, createPartFromFunctionResponse, type Content, GoogleGenAI } from "@google/genai";
@@ -302,7 +303,7 @@ async function featureMedia(storeId: string, productIds: string[]) {
       })
     : [];
   return (productId: string) => {
-    const list = new Set(rows.filter((a) => a.productId === productId && a.need).map((a) => `${a.need!.label} (${a.kind === "VIDEO" ? "video" : "photo"})`));
+    const list = new Set(rows.filter((a) => a.productId === productId && a.need).map((a) => `${plainNeed(a.need!).label} (${a.kind === "VIDEO" ? "video" : "photo"})`));
     return `saved feature media: ${[...list].join(", ") || "none, so don't offer to show a feature of this piece"}`;
   };
 }
@@ -428,7 +429,7 @@ async function searchProducts(store: { id: string; name: string }, query: string
     show(safe.length ? safe : top);
     return [
       safe.length ? `Without magnets, shown as cards: ${names(safe)}. Suggest these first, by name.` : "",
-      magnetic.length ? `WITH magnets: ${names(magnetic)}. Say plainly, by name, that these have magnets and don't suit the wearer as they are; the magnets can be replaced with snaps or a zip if the shopper prefers one of them.` : "",
+      magnetic.length ? `WITH magnets: ${names(magnetic)}. Say plainly, by name, that these have magnets, so you don't recommend them as they are; the magnets can be replaced with snaps or a zip if the shopper prefers one of them.` : "",
     ].filter(Boolean).join(" ") + `\n---\n${facts}`;
   }
   show(top);
@@ -463,7 +464,7 @@ async function showMedia(storeId: string, productId: string, ask: Ask, cards: Ca
       where: { storeId, productId: product.id, status: "APPROVED" },
       orderBy: [{ isMain: "desc" }, { createdAt: "desc" }],
     }),
-    activeNeeds(),
+    activeNeeds().then((l) => l.map(plainNeed)),
   ]);
   const saved = list.filter((n) => approved.some((a) => a.needId === n.id));
   const nameOf = (n: { label: string; labelAr: string }) => (opts.ar && n.labelAr) || n.label;
@@ -743,6 +744,16 @@ export async function chat(opts: {
         ? "عذراً، لم أفهم ذلك تماماً. هل يمكنك إعادة صياغته بجملة قصيرة؟ ما زلت أتذكر ما أخبرتني به."
         : "Sorry, I didn't quite catch that. Could you say it again in a short sentence? I still have what you told me so far.";
     }
+  }
+  // Someone could be hurt by a wrong "safe": checked in code, whatever the model wrote.
+  if ([opts.message, reply, ...past.map((m) => m.content)].some((t) => DEVICE.test(t))) {
+    const rows = await db.product.findMany({ where: { storeId: store.id, status: "ACTIVE" }, select: { title: true, productType: true, tags: true, description: true }, orderBy: { title: "asc" }, take: 200 });
+    reply = guardDevice({
+      reply, message: opts.message, past, chosen: opts.language, page: product?.title,
+      pieces: rows.map((p) => ({ title: p.title, productType: p.productType, magnets: hasMagnets(p) })),
+      cards: cards.flatMap((c) => (c.type === "product" ? [c.title] : c.type === "media" ? [c.productTitle] : [])),
+      summary: cards.some((c) => c.type === "preorder"),
+    });
   }
   db.aiLog
     .create({
