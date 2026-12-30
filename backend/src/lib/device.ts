@@ -109,6 +109,17 @@ export const cleanPart = (reply: string) =>
     .join("\n\n")
     .trim();
 
+const KINDS: [RegExp, RegExp][] = [
+  [/abaya|عبا[يیء]/i, /abaya/i],
+  [/k[ae]nd[uo]o?ra|dishdash|thobe|كندور|دشداش|ثوب|کندور/i, /kandura/i],
+];
+
+function ofKind(pieces: Piece[], message: string) {
+  const wanted = KINDS.filter(([said]) => said.test(message)).map(([, piece]) => piece);
+  const found = pieces.filter((p) => wanted.some((w) => w.test(`${p.productType} ${p.title}`)));
+  return found.length ? found : pieces;
+}
+
 /**
  * Makes a reply fit to send when an implanted device is part of the chat. A message about the device, or asking
  * whether something is safe, gets a fixed answer: which pieces have magnets, the doctor, one question.
@@ -142,6 +153,8 @@ export function guardDevice(opts: {
     about = named(reply);
     if (!about.length) about = pieces.filter((p) => opts.cards.includes(p.title));
     if (!about.length) about = pieces.filter((p) => p.title === opts.page);
+    // Nothing named anywhere: list the kind the shopper spoke of, or everything, rather than no piece at all.
+    if (asked && !about.length) about = ofKind(pieces, message);
     // More than one: every piece of that kind, so none with magnets is left out silently.
     if (asked && about.length > 1) about = pieces.filter((p) => about.some((a) => a.productType === p.productType));
   }

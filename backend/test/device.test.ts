@@ -44,6 +44,16 @@ describe("implanted devices", () => {
     assert.match(run("Yes, it is safe.", "Is it safe for a pacemaker?", [], { page: "Pearl Vine Abaya" }), /With magnets: Pearl Vine Abaya/);
   });
 
+  it("lists the pieces itself when the model named none", () => {
+    for (const q of Object.values(ask)) {
+      const r = run("أهلاً بك!", q);
+      assert.ok(r.includes("Floral Collar Abaya") && r.includes("Pearl Vine Abaya") && !r.includes("Kandura"), r);
+    }
+    const father = run("", "والدي لديه منظم ضربات القلب، أريد كندورة");
+    assert.ok(father.includes("Qiyafa Kandura") && !father.includes("Abaya"), father);
+    assert.match(run("", "she has a pacemaker"), /Floral Collar Abaya, Qiyafa Kandura/);
+  });
+
   it("answers a later 'is it safe?' the same way", () => {
     const r = run("Yes, perfectly safe!", "Is the Pearl Vine Abaya safe?", told(ask.en));
     assert.match(r, /With magnets: Pearl Vine Abaya/);
