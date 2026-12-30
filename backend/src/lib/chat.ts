@@ -6,7 +6,7 @@ import { env } from "./env.js";
 import { HttpError } from "./http.js";
 import { openai } from "./openai.js";
 import { anthropic, Anthropic } from "./anthropic.js";
-import { cameBefore, guardGreeting } from "./greeting.js";
+import { cameBefore, guardGreeting, isStub } from "./greeting.js";
 import { confirmPreorder, loadNotes, memoryText, noorPersona, orderNumber, preorderCard, preparePreorder, remember, sentRequests, yesNote, type PreOrderCard } from "./noor.js";
 import { keywords, searchKnowledge } from "./knowledge.js";
 import { DEVICE, guardDevice, plainNeed } from "./device.js";
@@ -747,6 +747,14 @@ export async function chat(opts: {
         ? "عذراً، لم أفهم ذلك تماماً. هل يمكنك إعادة صياغته بجملة قصيرة؟ ما زلت أتذكر ما أخبرتني به."
         : "Sorry, I didn't quite catch that. Could you say it again in a short sentence? I still have what you told me so far.";
     }
+  }
+  // A clipped answer is written once more, without tools so nothing is saved or sent twice.
+  if (!failure && isStub(reply) && !cards.length) {
+    const full = await runner(
+      `${system}\n\nWrite 1 to 3 complete sentences. If something is still open, end with one clear question about the wearer or the piece.`,
+      past, opts.message, async () => "Not available now. Answer from what you know.",
+    ).catch(() => "");
+    if (full !== FALLBACK_REPLY && !isStub(full)) reply = full;
   }
   reply = guardGreeting({ reply, message: opts.message, returning, firstReply: !past.some((m) => m.role === "assistant"), chosen: opts.language });
   // Someone could be hurt by a wrong "safe": checked in code, whatever the model wrote.

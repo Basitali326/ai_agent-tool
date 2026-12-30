@@ -1,7 +1,7 @@
 // "Welcome back" is only for a shopper with notes from an earlier visit.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cameBefore, guardGreeting } from "../src/lib/greeting.js";
+import { cameBefore, guardGreeting, isStub } from "../src/lib/greeting.js";
 import { memoryText, noorPersona } from "../src/lib/noor.js";
 
 const now = new Date("2026-12-30T12:00:00Z");
@@ -43,6 +43,11 @@ describe("greeting a shopper", () => {
     const r = "Welcome back! Last time you were looking for your father. Is it for him again today?";
     assert.equal(fix(r, "hi", { returning: true, firstReply: true }), r);
     assert.equal(fix("Welcome back! Last time you mentioned 165 cm, is that still right?", "yes", { returning: true }), "Welcome! Last time you mentioned 165 cm, is that still right?");
+  });
+
+  it("notices an answer of only a word or two", () => {
+    for (const r of ["Abaya", "Abayas for your mother", "Abayas or something else?", "عباية لوالدتك"]) assert.ok(isStub(r), r);
+    for (const r of ["Does he still sit while dressing?", "ما القطعة التي تبحث عنها اليوم؟", "What kind of piece would you like?"]) assert.ok(!isStub(r), r);
   });
 
   it("leaves ordinary replies alone", () => {

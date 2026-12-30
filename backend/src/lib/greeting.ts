@@ -18,6 +18,9 @@ const BACK: [RegExp, string][] = [
   [/(دوبارہ|پھر سے|واپسی پر)\s+خوش\s*آمدید/gu, "خوش آمدید"],
 ];
 
+/** The model sometimes answers with only a word or two ("Abaya"). A shopper can do nothing with that. */
+export const isStub = (reply: string) => (reply.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’-]*/gu) ?? []).length < 5;
+
 /** Sentences about an earlier visit. */
 const EARLIER =
   /\b(last time|last visit|previous(ly)? (visit|chat|time)|earlier (visit|chat)|when you (last|were last)|you were (last )?looking for)\b|\bfor (him|her|them|(your|the) \w+) again\b|\bstill looking for\b|آخر (مرة|زيارة)|(المرة|الزيارة) (الماضية|السابقة|الأخيرة)|(لوالد|لأم|لأب|له|لها)\S* (مجدداً|مرة أخرى|من جديد) اليوم|\b(pichl[ie]|akhri) (baar|bar|dafa|martaba)\b|(پچھلی|آخری) (بار|دفعہ|مرتبہ)/iu;
