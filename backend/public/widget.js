@@ -911,6 +911,15 @@
   }
 
   // ---------- open / close / keyboard ----------
+  /** A dialog the shopper can see. A theme's closed cart drawer often stays in the page, off screen, with aria-modal. */
+  function dialogOnScreen() {
+    return [].some.call(document.querySelectorAll("dialog[open],[aria-modal=true]"), function (e) {
+      var r = e.getBoundingClientRect(), c = getComputedStyle(e);
+      return c.visibility !== "hidden" && c.opacity !== "0" && e.getAttribute("aria-hidden") !== "true" &&
+        r.width > 0 && r.height > 0 && r.right > 1 && r.bottom > 1 && r.left < innerWidth - 1 && r.top < innerHeight - 1;
+    });
+  }
+
   /** Opens the chat once on a first visit: not over the newsletter popup or another dialog, not while typing. */
   function autoOpen() {
     if (design.autoOpen === false || design.launcher === "hidden" || lsGet("auto") !== "wait") return;
@@ -920,7 +929,7 @@
     var timer = setInterval(function () {
       if (lsGet("auto") !== "wait") return clearInterval(timer);
       var a = document.activeElement;
-      var blocked = document.hidden || document.querySelector("dialog[open],[aria-modal=true]") || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+      var blocked = document.hidden || dialogOnScreen() || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
       clear = blocked ? 3 : clear + 1;
       if (clear < 5) return;
       clearInterval(timer);
