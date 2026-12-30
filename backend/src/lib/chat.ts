@@ -6,7 +6,8 @@ import { env } from "./env.js";
 import { HttpError } from "./http.js";
 import { openai } from "./openai.js";
 import { anthropic, Anthropic } from "./anthropic.js";
-import { confirmPreorder, loadMemory, memoryText, noorPersona, orderNumber, preorderCard, preparePreorder, remember, sentRequests, yesNote, type PreOrderCard } from "./noor.js";
+import { cameBefore, guardGreeting } from "./greeting.js";
+import { confirmPreorder, loadNotes, memoryText, noorPersona, orderNumber, preorderCard, preparePreorder, remember, sentRequests, yesNote, type PreOrderCard } from "./noor.js";
 import { keywords, searchKnowledge } from "./knowledge.js";
 import { DEVICE, guardDevice, plainNeed } from "./device.js";
 import { activeNeeds, madeFor, matchNeeds } from "./needs.js";
@@ -583,7 +584,9 @@ export async function chat(opts: {
 
   // Memory is per shopper (browser); portal previews share one test memory.
   const memoryKey = opts.visitorId || (opts.source === "PREVIEW" ? "portal-preview" : null);
-  const memory = memoryKey ? await loadMemory(store.id, memoryKey) : [];
+  const notes = memoryKey ? await loadNotes(store.id, memoryKey) : { facts: [], since: null };
+  const memory = notes.facts;
+  const returning = cameBefore(notes, convo?.createdAt ?? new Date());
   const openDraft = convo ? await db.preOrder.findFirst({ where: { conversationId: convo.id, status: "DRAFT" } }) : null;
   const sent = await sentRequests(store.id, convo?.id, opts.visitorId);
   const media = product ? await featureMedia(store.id, [product.id]) : null;
@@ -596,11 +599,11 @@ export async function chat(opts: {
 
   const past: History = history.reverse().map((m) => ({ role: m.role as "user" | "assistant", content: m.content }));
   const system = [
-    noorPersona(store.name, bot.name || "Noor", opts.source === "WIDGET" && shopperGenerationOn()),
+    noorPersona(store.name, bot.name || "Noor", opts.source === "WIDGET" && shopperGenerationOn(), returning),
     "Only state facts from the product data, FAQ, store info or tool results. Never invent prices, sizes, stock or policies.",
     "If you don't know, say so and suggest contacting the store.",
     "When you recommend products, call search_products so the shopper sees product cards.",
-    memoryKey ? memoryText(memory) : null,
+    memoryKey ? memoryText(memory, returning) : null,
     openDraft &&
       `An unconfirmed pre-order summary is open in this chat (preorderId: ${openDraft.id}, ${openDraft.productTitle}). If the shopper says yes, call confirm_preorder with it. That only sends the request to the team. It is not an order yet: never say it is confirmed.`,
     sent.length &&
@@ -745,6 +748,7 @@ export async function chat(opts: {
         : "Sorry, I didn't quite catch that. Could you say it again in a short sentence? I still have what you told me so far.";
     }
   }
+  reply = guardGreeting({ reply, message: opts.message, returning, firstReply: !past.some((m) => m.role === "assistant"), chosen: opts.language });
   // Someone could be hurt by a wrong "safe": checked in code, whatever the model wrote.
   if ([opts.message, reply, ...past.map((m) => m.content)].some((t) => DEVICE.test(t))) {
     const rows = await db.product.findMany({ where: { storeId: store.id, status: "ACTIVE" }, select: { title: true, productType: true, tags: true, description: true }, orderBy: { title: "asc" }, take: 200 });
