@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { matchNeeds } from "../src/lib/needs.js";
 import { readVerdict } from "../src/lib/previewCheck.js";
-import { rankPieces } from "../src/lib/chat.js";
+import { hasMagnets, hideDrafts, languageNote, namedIn, onlyKind, rankPieces } from "../src/lib/chat.js";
 import { cleanWords, needsBrief, pickMedia, pieceInChat, pieceNamed } from "../src/lib/needMedia.js";
 
 // The rows of the needs list migration: id, code, label, helpsWith, category, tasks, prompt, keywords.
@@ -96,5 +96,34 @@ describe("search results", () => {
     assert.equal(names.length, 5);
     assert.equal(names[0], "Floral Collar Abaya");
     assert.equal(rankPieces(rows, ["pearl", "abaya"])[0].title, "Pearl Vine Abaya");
+  });
+});
+
+describe("answers from the accuracy test", () => {
+  const p = (title: string, productType = "Abaya", description = "") => ({ title, productType, description });
+  const all = [p("Gold Vine Wrap Abaya"), p("Layered Wrap Abaya Set"), p("Pearl Vine Abaya", "Abaya", "A magnetic zipper."), p("Qiyafa Kandura", "Kandura")];
+
+  it("searches only the kind of piece that was asked for", () => {
+    assert.deepEqual(onlyKind(all, ["kandura", "men"]).map((x) => x.title), ["Qiyafa Kandura"]);
+    assert.equal(onlyKind(all, ["abaya", "side", "zip"]).length, 3);
+    assert.equal(onlyKind(all, ["velcro"]).length, 4);
+  });
+
+  it("shows cards for the pieces the reply names", () => {
+    assert.deepEqual(namedIn("The Gold Vine Wrap has a side zip.", all).map((x) => x.title), ["Gold Vine Wrap Abaya"]);
+    assert.equal(namedIn("Which of these do you prefer?", all).length, 0);
+    assert.equal(namedIn("We have the Layered Wrap Abaya Set and the Pearl Vine Abaya.", all).length, 2);
+  });
+
+  it("knows magnets and hides draft policy numbers", () => {
+    assert.deepEqual(all.filter(hasMagnets).map((x) => x.title), ["Pearl Vine Abaya"]);
+    const text = hideDrafts("within [CONFIRM: 14] days, fee [CONFIRM: AED 25] applies");
+    assert.ok(!/CONFIRM|14|25/.test(text), text);
+  });
+
+  it("answers Roman Urdu in Roman Urdu and leaves Arabic alone", () => {
+    assert.match(languageNote("Ammi ke pair par plaster hai, mujhe tasveer dikhao", "en")!, /Roman Urdu/);
+    assert.match(languageNote("مجھے تصویر دکھائیں")!, /Reply in Urdu/);
+    assert.equal(languageNote("أريد كندورة لوالدي", "en"), null);
   });
 });
